@@ -339,7 +339,7 @@
             xmin: Math.max(0, xmin - xp * .12),
             xmax: xmax + xp * .12,
             ymin: Math.min(-1, ymin - yp * .12),
-            ymax: Math.min(0, ymax + yp * .12)
+            ymax: ymax + yp * .12
         }
     }
 
@@ -398,15 +398,14 @@
     function updateAxisRange(axis) {
         const min = +(axis === 'tempo' ? $('tempoMin') : $('dynamicsMin')).value,
             max = +(axis === 'tempo' ? $('tempoMax') : $('dynamicsMax')).value;
-        if (Number.isFinite(min) && Number.isFinite(max) && min < max && (axis !== 'tempo' || min >= 0) && (axis !==
-                'dynamics' || max <= 0)) {
+        if (Number.isFinite(min) && Number.isFinite(max) && min < max && (axis !== 'tempo' || min >= 0)) {
             manualRanges[axis] = {
                 min,
                 max
             };
             draw()
         } else message(axis === 'tempo' ? 'Tempo minimum must be 0 BPM or greater, and lower than the maximum.' :
-            axis === 'dynamics' ? 'Dynamics maximum must be 0 or lower, and greater than the minimum.' :
+            axis === 'dynamics' ? 'Dynamics maximum must be greater than the minimum.' :
             'The minimum must be lower than the maximum.');
         syncAxisInputs()
     }
