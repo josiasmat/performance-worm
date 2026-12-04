@@ -338,7 +338,7 @@
         return {
             xmin: Math.max(0, xmin - xp * .12),
             xmax: xmax + xp * .12,
-            ymin: Math.min(-1, ymin - yp * .12),
+            ymin: ymin - yp * .12,
             ymax: ymax + yp * .12
         }
     }
