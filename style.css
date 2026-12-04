@@ -1301,3 +1301,27 @@ body {
     margin: 0;
 }
 
+
+
+/* Smoothing section action */
+.sidebar-section .section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+}
+.sidebar-section .section-heading h2 {
+    margin: 0;
+}
+.section-action {
+    flex: 0 0 auto;
+    padding: 4px 9px;
+    font-size: 10px;
+    line-height: 1.2;
+}
+.section-action[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}

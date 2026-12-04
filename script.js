@@ -252,7 +252,12 @@
         updateClock();
     }
 
-    function rebuild() {
+    function rebuild(resetPlayheadToEnd = false) {
+        // Keep the current absolute playback position when recalculating the
+        // visualization (e.g. unit or smoothing changes). Only a fresh data
+        // load explicitly requests the initial end position.
+        const previousPlayhead = playhead;
+
         if (!timing.length || !dynamics.length) {
             series = [];
             updateDuration();
@@ -269,8 +274,10 @@
         }));
         plotBounds = calculateBounds();
         updateDuration();
-        playhead = duration;
-        $('scrub').value = 1000;
+        playhead = resetPlayheadToEnd
+            ? duration
+            : Math.min(previousPlayhead, duration);
+        $('scrub').value = duration ? playhead / duration * 1000 : 0;
         syncAxisInputs();
         $('pointCount').textContent = `${series.length.toLocaleString()} aligned points`;
         updateClock();
@@ -953,14 +960,44 @@
         }
     });
 
-    for (const [id, out] of [
-            ['smoothTempo', 'smoothTempoVal'],
-            ['smoothDyn', 'smoothDynVal']
+    let smoothingSyncEnabled = false;
+
+    function setSmoothingValue(id, value) {
+        const input = $(id);
+        const outputId = id === 'smoothTempo' ? 'smoothTempoVal' : 'smoothDynVal';
+        const normalized = Math.max(Number(input.min), Math.min(Number(input.max),
+            Math.round(value * 10) / 10));
+        input.value = normalized.toFixed(1);
+        $(outputId).textContent = normalized.toFixed(1) + ' s';
+        writeStore(safeStore('sessionStorage'),
+            id === 'smoothTempo' ? 'pw.smoothTempo' : 'pw.smoothDyn', input.value);
+    }
+
+    for (const [id, out, otherId] of [
+            ['smoothTempo', 'smoothTempoVal', 'smoothDyn'],
+            ['smoothDyn', 'smoothDynVal', 'smoothTempo']
         ]) $(id).addEventListener('input', () => {
-        $(out).textContent = Number($(id).value).toFixed(1) + ' s';
-        writeStore(safeStore('sessionStorage'), id === 'smoothTempo' ? 'pw.smoothTempo' : 'pw.smoothDyn', $(
-            id).value);
-        rebuild()
+        const value = Number($(id).value);
+        $(out).textContent = value.toFixed(1) + ' s';
+        writeStore(safeStore('sessionStorage'),
+            id === 'smoothTempo' ? 'pw.smoothTempo' : 'pw.smoothDyn', $(id).value);
+
+        if (smoothingSyncEnabled) {
+            setSmoothingValue(otherId, value);
+        }
+        rebuild();
+    });
+
+    $('smoothingSync').addEventListener('click', () => {
+        smoothingSyncEnabled = !smoothingSyncEnabled;
+        if (smoothingSyncEnabled) {
+            const average = (Number($('smoothTempo').value) + Number($('smoothDyn').value)) / 2;
+            setSmoothingValue('smoothTempo', average);
+            setSmoothingValue('smoothDyn', average);
+            rebuild();
+        }
+        $('smoothingSync').setAttribute('aria-pressed', String(smoothingSyncEnabled));
+        $('smoothingSync').classList.toggle('active', smoothingSyncEnabled);
     });
     $('tapValue').addEventListener('change', () => {
         const rhythmicValue = +$('tapValue').value;
@@ -1068,20 +1105,24 @@
     });
     function applyPlaybackOffset(previousOffsetMs) {
         if (audio && audioReady && Number.isFinite(audio.duration)) {
-            if (!audioEnded) {
-                // Audio remains the reference clock even while paused. This makes
-                // offset adjustments immediately visible without requiring playback.
-                playhead = Math.min(duration, Math.max(0,
-                    audio.currentTime - playbackOffsetMs / 1000));
-            } else if (playing) {
-                // Once audio has ended, playback continues on its own clock.
-                // Preserve that progress and apply only the offset change.
-                playhead = Math.min(duration, Math.max(0,
-                    playhead + (-playbackOffsetMs + previousOffsetMs) / 1000));
-            } else {
-                playhead = Math.min(duration, Math.max(0,
-                    playhead + (-playbackOffsetMs + previousOffsetMs) / 1000));
-            }
+            const wasAtEnd = duration > 0 && playhead >= duration - 0.001;
+            const audioClockIsActive = playing && !audioEnded && !audio.paused;
+
+            // Only read audio.currentTime while playback is actually running.
+            // Before the first Play or scrub action, the audio element is still
+            // at time zero even though rebuild() intentionally places the
+            // visualization cursor at the end of the loaded data.
+            const requestedPlayhead = audioClockIsActive
+                ? audio.currentTime - playbackOffsetMs / 1000
+                : playhead + (previousOffsetMs - playbackOffsetMs) / 1000;
+
+            // Preserve an existing end position and clamp all other positions.
+            // This prevents the initial offset adjustment from replacing the
+            // data-end cursor with the audio element's untouched zero position.
+            playhead = wasAtEnd || requestedPlayhead >= duration
+                ? duration
+                : Math.max(0, requestedPlayhead);
+
             updateClock();
             $('scrub').value = duration ? playhead / duration * 1000 : 0;
         }
@@ -1271,7 +1312,7 @@
             $('dynamicsName').classList.remove('missing')
         }
         playhead = 0;
-        rebuild();
+        rebuild(true);
         message(kind === 'timing' ? `Loaded ${data.length} tapping observations.` :
             `Loaded ${data.length.toLocaleString()} dynamics samples.`);
     }
