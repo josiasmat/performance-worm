@@ -22,4 +22,6 @@ Download the source code as a [zip file](https://github.com/josiasmat/performanc
 
 ## More info
 
+© 2026 Josias Matschulat.
+
 Vibe coded using ChatGPT.

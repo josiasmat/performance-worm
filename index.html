@@ -1,79 +1,189 @@
 <!doctype html>
 <html lang="en">
+
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101216"><title>Performance Worm</title>
-<link rel="stylesheet" href="./style.css">
+  <meta charset="utf-8">
+  <meta name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101216">
+  <title>Performance Worm</title>
+  <link rel="stylesheet" href="./style.css">
 </head>
+
 <body>
-<div class="app" id="app">
- <aside class="sidebar" id="sidebar" aria-label="Application controls">
-  <div class="sidebar-header">
-   <div class="brand">PERFORMANCE <span>WORM</span></div>
-   <button class="sidebar-collapse" id="sidebarToggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar">‹</button>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar" aria-label="Application controls">
+      <div class="sidebar-header">
+        <div class="brand">PERFORMANCE <span>WORM</span></div>
+        <button class="sidebar-collapse" id="sidebarToggle" type="button"
+          aria-label="Collapse sidebar" title="Collapse sidebar"><span>‹</span></button>
+      </div>
+      <div class="sidebar-content">
+        <section class="sidebar-section">
+          <h2>DATA</h2>
+          <div class="upload">
+            <div class="dropzone" data-drop="timing"><button id="timingBtn">Load
+                tapping CSV</button><span class="file-status missing"
+                id="timingName">Drop or select file</span></div>
+          </div>
+          <div class="upload">
+            <div class="dropzone" data-drop="dynamics"><button
+                id="dynamicsBtn">Load dynamics CSV</button><span
+                class="file-status missing" id="dynamicsName">Drop or select
+                file</span></div>
+          </div>
+          <div class="upload">
+            <div class="dropzone" data-drop="audio"><button id="audioBtn">Load
+                audio</button><span class="file-status" id="audioName">Drop or
+                select file</span></div>
+          </div>
+          <input id="audioFile" type="file" accept="audio/*" hidden>
+        </section>
+        <section class="sidebar-section">
+          <h2>VISUALIZATION</h2>
+          <div class="mode" aria-label="Visualization mode"><button id="mode2d"
+              class="active" aria-pressed="true">2D</button><button id="mode3d"
+              aria-pressed="false">3D</button></div>
+        </section>
+        <section class="sidebar-section">
+          <h2>TEMPO AXIS UNIT</h2>
+          <div class="control select-control"><select id="tapValue">
+              <option value="0">Seconds - IOI</option>
+              <option value="4">BPM - Whole note</option>
+              <option value="2">BPM - Half note</option>
+              <option value="1" selected>BPM - Quarter note</option>
+              <option value="0.5">BPM - Eighth note</option>
+              <option value="0.25">BPM - 16th note</option>
+              <option value="0.125">BPM - 32th note</option>
+            </select></div>
+        </section>
+        <section class="sidebar-section">
+          <h2>SMOOTHING</h2>
+          <div class="control range-control"><label
+              for="smoothTempo">Tempo</label><input id="smoothTempo"
+              type="range" min="0" max="8" step="0.1" value="1.2"><output
+              id="smoothTempoVal">1.2 s</output></div>
+          <div class="control range-control"><label
+              for="smoothDyn">Dynamics</label><input id="smoothDyn" type="range"
+              min="0" max="8" step="0.1" value="1.2"><output
+              id="smoothDynVal">1.2 s</output></div>
+        </section>
+        <section class="sidebar-section">
+          <h2>APPEARANCE</h2>
+          <div class="control range-control point-size-control"><label
+              for="pointSize">Data point size</label><input id="pointSize"
+              type="range" min="5.0" max="30.0" step="0.2" value="10.0"><output
+              id="pointSizeVal">5.0</output></div>
+          <div class="control decay-types" aria-label="Decay types">
+            <span class="control-label">Decay:</span>
+            <span class="control decay-types">
+              <label>
+                <input id="decaySize" type="checkbox" checked>
+                Size</label>
+              <label>
+                <input id="decayOpacity" type="checkbox">
+                Opacity</label>
+              <label><input id="decaySaturation" type="checkbox">
+                Saturation</label>
+            </span>
+          </div>
+          <div class="control inline-control"><label for="pointColor">Data point
+              color:</label><input id="pointColor" type="color" value="#e35d52"
+              aria-label="Point color"></div>
+          <div class="control inline-control"><input id="dataPointBorders" type="checkbox"
+              aria-label="Show data point borders" checked><label for="dataPointBorders">Data point borders</label></div>
+          <div class="control inline-control"><input id="connectPoints" type="checkbox"
+              aria-label="Connect data points"><label for="connectPoints">Connect
+              points</label></div>
+        </section>
+        <section class="sidebar-section playback-section">
+          <h2>PLAYBACK</h2>
+          <div class="playback-offset-heading">
+            <label for="playbackOffset">Audio offset</label>
+            <output id="playbackOffsetVal">0 ms</output>
+            <button disabled id="playbackOffsetReset" type="button" class="playback-reset"
+              aria-label="Reset playback offset" title="Reset playback offset">Reset</button>
+          </div>
+          <input disabled id="playbackOffset" class="playback-offset-slider" type="range"
+            min="-3" max="3" step="0.01" value="0">
+        </section>
+        <section class="sidebar-section theme-section">
+          <h2>THEME</h2>
+          <div class="theme-controls">
+            <div class="mode" aria-label="Color theme">
+              <button id="themeLight" type="button" aria-label="Light theme"
+                title="Light theme">☀</button>
+              <button id="themeDark" type="button" aria-label="Dark theme"
+                title="Dark theme">☾</button>
+            </div>
+            <label class="high-contrast-control" for="highContrast">
+              <input id="highContrast" type="checkbox">
+              <span>High contrast</span>
+            </label>
+          </div>
+        </section>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+    <main class="workspace">
+      <div class="mobile-topbar">
+        <button id="sidebarMobileToggle" type="button"
+          aria-label="Open controls" title="Open controls">☰</button>
+        <div class="brand">PERFORMANCE <span>WORM</span></div>
+      </div>
+      <button class="sidebar-expand" id="sidebarOpen" type="button"
+        aria-label="Open sidebar" title="Open sidebar">›</button>
+      <section class="stage" id="stage">
+        <canvas id="view"
+          aria-label="Performance Worm tempo and dynamics visualization"></canvas>
+        <section class="axis-popover" id="tempoPopover"
+          aria-label="Tempo axis settings">
+          <h3>Tempo range (BPM)</h3>
+          <div class="axis-modes"><button data-axis="tempo" data-mode="auto"
+              class="active">Automatic</button><button data-axis="tempo"
+              data-mode="manual">Manual</button></div>
+          <div class="axis-fields"><label>Minimum<input id="tempoMin"
+                type="number" min="0" step="any"></label><label>Maximum<input
+                id="tempoMax" type="number" step="any"></label></div>
+        </section>
+        <section class="axis-popover" id="dynamicsPopover"
+          aria-label="Dynamics axis settings">
+          <h3>Dynamics range</h3>
+          <div class="axis-modes"><button data-axis="dynamics" data-mode="auto"
+              class="active">Automatic</button><button data-axis="dynamics"
+              data-mode="manual">Manual</button></div>
+          <div class="axis-fields"><label>Minimum<input id="dynamicsMin"
+                type="number" step="any"></label><label>Maximum<input
+                id="dynamicsMax" type="number" max="0" step="any"></label></div>
+        </section>
+        <div class="notice" id="notice" role="status"></div>
+      </section>
+      <footer class="footer">
+        <div class="playgroup"><button class="play" id="playBtn"
+            aria-label="Play" title="Play">▶</button><span class="time"
+            id="clock">00:00.0 / 00:00.0</span></div>
+        <input class="scrub" id="scrub" type="range" min="0" max="1000"
+          value="0" aria-label="Playback position">
+        <div class="meta" id="pointCount">Waiting for data</div>
+      </footer>
+    </main>
   </div>
-  <div class="sidebar-content">
-   <section class="sidebar-section">
-    <h2>DATA</h2>
-    <div class="upload"><div class="dropzone" data-drop="timing"><button id="timingBtn">Load timing CSV</button><span class="file-status missing" id="timingName">Drop or select timing data</span></div></div>
-    <div class="upload"><div class="dropzone" data-drop="dynamics"><button id="dynamicsBtn">Load dynamics CSV</button><span class="file-status missing" id="dynamicsName">Drop or select dynamics data</span></div></div>
-    <div class="upload"><div class="dropzone" data-drop="audio"><button id="audioBtn">Load audio</button><span class="file-status" id="audioName">Drop or select audio</span></div></div>
-    <input id="audioFile" type="file" accept="audio/*" hidden>
-   </section>
-   <section class="sidebar-section">
-    <h2>VISUALIZATION</h2>
-    <div class="mode" aria-label="Visualization mode"><button id="mode2d" class="active" aria-pressed="true">2D</button><button id="mode3d" aria-pressed="false">3D</button></div>
-   </section>
-   <section class="sidebar-section">
-    <h2>SMOOTHING</h2>
-    <div class="control range-control"><label for="smoothTempo">Tempo</label><input id="smoothTempo" type="range" min="0" max="8" step="0.1" value="1.2"><output id="smoothTempoVal">1.2 s</output></div>
-    <div class="control range-control"><label for="smoothDyn">Dynamics</label><input id="smoothDyn" type="range" min="0" max="8" step="0.1" value="1.2"><output id="smoothDynVal">1.2 s</output></div>
-   </section>
-   <section class="sidebar-section">
-    <h2>APPEARANCE</h2>
-    <div class="control range-control point-size-control"><label for="pointSize">Data point size</label><input id="pointSize" type="range" min="5.0" max="30.0" step="0.2" value="5.0"><output id="pointSizeVal">5.0</output></div>
-    <div class="control decay-types" aria-label="Decay types"><span class="control-label">Decay</span><label><input id="decaySize" type="checkbox" checked> Size</label><label><input id="decayOpacity" type="checkbox" checked> Opacity</label><label><input id="decaySaturation" type="checkbox"> Saturation</label></div>
-    <div class="control inline-control"><label for="pointColor">Point color:</label><input id="pointColor" type="color" value="#e35d52" aria-label="Point color"></div>
-    <div class="control inline-control"><label for="connectPoints">Connect points:</label><input id="connectPoints" type="checkbox" aria-label="Connect data points"></div>
-   </section>
+  <div class="modal-backdrop" id="mismatchModal" role="dialog" aria-modal="true"
+    aria-labelledby="mismatchTitle">
+    <div class="modal">
+      <h2 id="mismatchTitle">Possible recording mismatch</h2>
+      <p id="mismatchMessage">The selected file does not appear to correspond to
+        the same recording as the other file. Do you want to load it anyway?</p>
+      <div class="modal-actions"><button
+          id="mismatchCancel">Cancel</button><button class="primary"
+          id="mismatchOk">OK</button></div>
+    </div>
   </div>
-  <div class="sidebar-footer"><button id="themeBtn" aria-pressed="false" title="Switch theme">☀ Light</button></div>
- </aside>
- <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
- <main class="workspace">
-  <div class="mobile-topbar">
-   <button id="sidebarMobileToggle" type="button" aria-label="Open controls" title="Open controls">☰</button>
-   <div class="brand">PERFORMANCE <span>WORM</span></div>
-  </div>
-  <button class="sidebar-expand" id="sidebarOpen" type="button" aria-label="Open sidebar" title="Open sidebar">›</button>
-  <section class="stage" id="stage">
-   <canvas id="view" aria-label="Performance Worm tempo and dynamics visualization"></canvas>
-   <section class="axis-popover" id="tempoPopover" aria-label="Tempo axis settings"><h3>Tempo range (BPM)</h3><div class="axis-modes"><button data-axis="tempo" data-mode="auto" class="active">Automatic</button><button data-axis="tempo" data-mode="manual">Manual</button></div><div class="axis-fields"><label>Minimum<input id="tempoMin" type="number" min="0" step="any"></label><label>Maximum<input id="tempoMax" type="number" step="any"></label></div></section>
-   <section class="axis-popover" id="dynamicsPopover" aria-label="Dynamics axis settings"><h3>Dynamics range</h3><div class="axis-modes"><button data-axis="dynamics" data-mode="auto" class="active">Automatic</button><button data-axis="dynamics" data-mode="manual">Manual</button></div><div class="axis-fields"><label>Minimum<input id="dynamicsMin" type="number" step="any"></label><label>Maximum<input id="dynamicsMax" type="number" max="0" step="any"></label></div></section>
-   <div class="notice" id="notice" role="status"></div>
-  </section>
-  <footer class="footer">
-   <div class="playgroup"><button class="play" id="playBtn" aria-label="Play" title="Play">▶</button><span class="time" id="clock">00:00.0 / 00:00.0</span></div>
-   <input class="scrub" id="scrub" type="range" min="0" max="1000" value="0" aria-label="Playback position">
-   <div class="meta" id="pointCount">Waiting for data</div>
-  </footer>
- </main>
-</div>
-<div class="modal-backdrop" id="mismatchModal" role="dialog" aria-modal="true" aria-labelledby="mismatchTitle">
- <div class="modal"><h2 id="mismatchTitle">Possible recording mismatch</h2><p id="mismatchMessage">The selected file does not appear to correspond to the same recording as the other file. Do you want to load it anyway?</p>
-  <div class="modal-actions"><button id="mismatchCancel">Cancel</button><button class="primary" id="mismatchOk">OK</button></div>
- </div>
-</div>
-<div class="modal-backdrop" id="timingModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
- <div class="modal"><h2 id="modalTitle">Import timing data</h2><p>Choose how the timing file should be interpreted.</p>
-  <select id="timingType"><option value="tapping">Tapping events (timestamps)</option><option value="bpm">Tempo curve (timestamp + BPM)</option></select>
-  <label id="tapValueLabel" style="display:block;margin-top:12px;font-size:12px;color:var(--muted)">Rhythmic value represented by each tap
-   <select id="tapValue" style="margin-top:6px"><option value="4">Whole note</option><option value="2">Half note</option><option value="1" selected>Quarter note</option><option value="0.5">Eighth note</option><option value="0.25">Sixteenth note</option><option value="0.125">Thirty-second note</option></select>
-  </label>
-  <div class="modal-actions"><button id="cancelImport">Cancel</button><button class="primary" id="chooseTiming">Choose CSV…</button></div>
- </div>
-</div>
-<input id="timingFile" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>
-<input id="dynamicsFile" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>
-<script src="./script.js" defer></script>
-</body></html>
+  <input id="timingFile" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain"
+    hidden>
+  <input id="dynamicsFile" type="file"
+    accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>
+  <script src="./script.js" defer></script>
+</body>
+
+</html>
