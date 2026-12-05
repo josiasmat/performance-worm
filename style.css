@@ -1211,3 +1211,150 @@ button[disabled] {
     height: 0;
     border-top: 1px dashed var(--axis);
 }
+
+
+/* Image export */
+.export-image-button {
+    width: 100%;
+    padding: 9px 10px;
+    font-size: 12px;
+    text-align: center;
+}
+
+.export-modal {
+    width: min(420px, 100%);
+}
+
+.export-modal-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.export-modal-heading h2 {
+    margin: 0;
+}
+
+.export-close {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    font-size: 21px;
+    line-height: 1;
+    display: grid;
+}
+
+.export-dimensions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.export-modal label,
+.export-field {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.export-dimensions label,
+.export-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.export-modal input[type="number"],
+.export-modal select {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 9px;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+.export-check-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 10px 0 14px;
+    cursor: pointer;
+}
+
+.export-check-row input {
+    accent-color: var(--accent);
+    margin: 0;
+}
+
+.export-scale-field {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin: 10px 0 14px;
+}
+
+.export-scale-field span {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.export-scale-field output {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+}
+
+.export-scale-field input[type="range"] {
+    width: 100%;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.export-field {
+    margin-bottom: 12px;
+}
+
+.export-modal select:disabled {
+    opacity: .55;
+}
+
+.export-actions {
+    margin-top: 18px;
+}
+
+.export-actions .primary {
+    min-width: 92px;
+}
+
+.export-footnote {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+@media(max-width:420px) {
+    .export-modal {
+        padding: 16px;
+    }
+}
+
+.export-backdrop {
+    z-index: 10;
+}
+
+.export-error {
+    margin: 10px 0 0;
+    color: #e35d52;
+    font-size: 11px;
+}
+
+.export-image-button:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}

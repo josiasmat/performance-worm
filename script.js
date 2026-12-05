@@ -1,8 +1,8 @@
 (() => {
     'use strict';
     const $ = id => document.getElementById(id),
-        canvas = $('view'),
-        ctx = canvas.getContext('2d');
+        canvas = $('view');
+    let ctx = canvas.getContext('2d');
     let timing = [],
         dynamics = [],
         series = [],
@@ -35,6 +35,7 @@
         axisHitBoxes = [],
         axisHover = null,
         axisRangeDrag = null;
+    let exportRendering = false;
     const axisLabelLayer = $('axisLabelLayer'),
         axisTickLabels = $('axisTickLabels'),
         axisFloatingLabel = $('axisFloatingLabel'),
@@ -496,15 +497,15 @@
         syncAxisInputs()
     }
 
-    function draw() {
+    function draw(renderWidth = canvas.clientWidth, renderHeight = canvas.clientHeight, exportMode = false) {
         const css = getComputedStyle(document.documentElement);
         COLORS.grid = css.getPropertyValue('--grid').trim();
         COLORS.muted = css.getPropertyValue('--axis').trim();
         COLORS.text = css.getPropertyValue('--canvas-text').trim();
         COLORS.pointBorder = css.getPropertyValue('--point-border').trim();
         COLORS.accent = $('pointColor').value;
-        const w = canvas.clientWidth,
-            h = canvas.clientHeight;
+        const w = renderWidth,
+            h = renderHeight;
         ctx.clearRect(0, 0, w, h);
         axisHitBoxes = [];
         if (!series.length) {
@@ -517,7 +518,7 @@
             ctx.fillText('Load timing and dynamics CSV files to visualize a performance', w / 2, h / 2 - 8);
             return
         }
-        if (mode === '2d') draw2d(w, h);
+        if (mode === '2d') draw2d(w, h, exportMode);
         else {
             axisLabelLayer.classList.add('hidden');
             hideFloatingAxisLabel();
@@ -614,6 +615,7 @@
 
     function renderAxisLabels2d(w, h, layout) {
         const { b, pad, pw, ph } = layout;
+        if (exportRendering) return;
         axisLabelLayer.classList.remove('hidden');
         axisLabelLayer.querySelector('.tempo-hover-zone').style.cssText =
             `left:${pad.l}px;top:${pad.t + ph}px;width:${pw}px;height:18px`;
@@ -729,13 +731,30 @@
         }
     }
 
-    function draw2d(w, h) {
+    function draw2d(w, h, exportMode = false) {
         const layout = get2DLayout(w, h),
             b = layout.b,
             pad = layout.pad,
             pw = layout.pw,
             ph = layout.ph;
+        if (exportMode) exportRendering = true;
         renderAxisLabels2d(w, h, layout);
+        if (exportMode) {
+            ctx.save();
+            ctx.fillStyle = COLORS.muted;
+            ctx.font = '11px system-ui, -apple-system, "Segoe UI", sans-serif';
+            ctx.textBaseline = 'middle';
+            for (let i = 0; i <= 5; i++) {
+                const x = pad.l + pw * i / 5;
+                ctx.textAlign = 'center';
+                ctx.fillText(formatTempoValue(b.xmin + (b.xmax - b.xmin) * i / 5), x, pad.t + ph + 19);
+                const y = pad.t + ph - ph * i / 5;
+                ctx.textAlign = 'right';
+                ctx.fillText((b.ymin + (b.ymax - b.ymin) * i / 5).toFixed(1), pad.l - 10, y);
+            }
+            ctx.restore();
+            exportRendering = false;
+        }
         ctx.strokeStyle = COLORS.grid;
         ctx.lineWidth = 1;
         ctx.fillStyle = COLORS.muted;
@@ -1244,6 +1263,9 @@
                 tempoPopover.classList.remove('open');
                 dynamicsPopover.classList.remove('open');
                 e.preventDefault();
+            } else if (exportModal.classList.contains('open')) {
+                closeExportDialog();
+                e.preventDefault();
             } else {
                 const notice = $('notice');
                 if (notice.classList.contains('show')) {
@@ -1671,6 +1693,376 @@
         draw()
     });
 
+    // Image export uses the existing drawing routines with a separate off-screen canvas.
+    const exportModal = $('exportModal'),
+        exportWidth = $('exportWidth'),
+        exportHeight = $('exportHeight'),
+        exportLockRatio = $('exportLockRatio'),
+        exportTheme = $('exportTheme'),
+        exportTransparent = $('exportTransparent'),
+        exportScale = $('exportScale'),
+        exportPreset = $('exportPreset');
+
+    const EXPORT_PRESETS = {
+        fhd1x1: {width: 1920, height: 1920, ratio: 1 },
+        fhd4x3: { width: 1920, height: 1440, ratio: 4/3 },
+        uhd1x1: { width: 4000, height: 4000, ratio: 1/1 },
+        uhd4x3: { width: 4000, height: 3000, ratio: 4/3 },
+    };
+
+    function currentStageRatio() {
+        const width = Math.max(1, canvas.clientWidth),
+            height = Math.max(1, canvas.clientHeight);
+        return width / height;
+    }
+
+    function exportRatio() {
+        const preset = EXPORT_PRESETS[exportPreset.value];
+        if (preset) return preset.ratio;
+        const width = Number(exportWidth.value),
+            height = Number(exportHeight.value);
+        return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0
+            ? width / height
+            : currentStageRatio();
+    }
+
+    function updateExportDimensions(changed, ratio = exportRatio()) {
+        if (!exportLockRatio.checked) return;
+        if (changed === 'width') {
+            const width = Number(exportWidth.value);
+            if (Number.isFinite(width) && width > 0) exportHeight.value = String(Math.round(width / ratio));
+        } else {
+            const height = Number(exportHeight.value);
+            if (Number.isFinite(height) && height > 0) exportWidth.value = String(Math.round(height * ratio));
+        }
+    }
+
+    function matchExportPreset() {
+        const width = Number(exportWidth.value),
+            height = Number(exportHeight.value);
+        const match = Object.entries(EXPORT_PRESETS).find(([, preset]) =>
+            width === preset.width && height === preset.height);
+        exportPreset.value = match ? match[0] : 'custom';
+    }
+
+    function applyExportPreset(name) {
+        const preset = EXPORT_PRESETS[name];
+        if (!preset) return;
+        exportWidth.value = String(preset.width);
+        exportHeight.value = String(preset.height);
+        exportLockRatio.checked = true;
+        saveExportSettings();
+    }
+
+    function updateExportButtonState() {
+        const ready = timing.length > 0 && dynamics.length > 0;
+        $('exportImageBtn').disabled = !ready;
+        $('exportImageBtn').title = ready
+            ? 'Export the current visualization'
+            : 'Load both tapping and dynamics data to enable image export';
+    }
+
+    function setExportError(text = '') {
+        const error = $('exportError');
+        error.textContent = text;
+        error.hidden = !text;
+    }
+
+    const EXPORT_SETTINGS_KEY = 'pw.exportSettings';
+
+    function readExportSettings() {
+        try {
+            const saved = JSON.parse(readStore(safeStore('localStorage'), EXPORT_SETTINGS_KEY, '{}'));
+            return saved && typeof saved === 'object' ? saved : {};
+        } catch {
+            return {};
+        }
+    }
+
+    function saveExportSettings() {
+        const settings = {
+            preset: exportPreset.value,
+            width: exportWidth.value,
+            height: exportHeight.value,
+            lockRatio: exportLockRatio.checked,
+            scale: exportScale.value,
+            theme: exportTheme.value,
+            transparent: exportTransparent.checked
+        };
+        writeStore(safeStore('localStorage'), EXPORT_SETTINGS_KEY, JSON.stringify(settings));
+    }
+
+    function updateExportScaleLabel() {
+        $('exportScaleValue').textContent = `${exportScale.value}%`;
+    }
+
+    function openExportDialog() {
+        const ratio = currentStageRatio(),
+            defaults = { width: 2400, height: Math.max(1, Math.round(2400 / ratio)) },
+            saved = readExportSettings();
+        exportWidth.value = String(saved.width ?? defaults.width);
+        exportHeight.value = String(saved.height ?? defaults.height);
+        const hasSavedDimensions = saved.width !== undefined || saved.height !== undefined,
+            savedPreset = Object.hasOwn(EXPORT_PRESETS, saved.preset)
+                ? saved.preset
+                : hasSavedDimensions ? 'custom' : 'fhd4x3';
+        exportPreset.value = savedPreset;
+        if (savedPreset !== 'custom') {
+            const preset = EXPORT_PRESETS[savedPreset];
+            if (saved.width === undefined && saved.height === undefined) {
+                exportWidth.value = String(preset.width);
+                exportHeight.value = String(preset.height);
+            } else if (Number(exportWidth.value) !== preset.width || Number(exportHeight.value) !== preset.height) {
+                exportPreset.value = 'custom';
+            }
+        }
+        exportTheme.value = saved.theme === 'light' ? 'light' :
+            saved.theme === 'dark' ? 'dark' :
+            (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+        exportTransparent.checked = saved.transparent === true || saved.transparent === 'true';
+        exportLockRatio.checked = saved.lockRatio === undefined ? true :
+            saved.lockRatio === true || saved.lockRatio === 'true';
+        exportScale.value = String(Math.max(50, Math.min(300, Number(saved.scale) || 100)));
+        updateExportScaleLabel();
+        setExportError();
+        exportModal.classList.add('open');
+        exportWidth.focus();
+        exportWidth.select();
+    }
+
+    function closeExportDialog() {
+        exportModal.classList.remove('open');
+        $('exportImageBtn').focus();
+    }
+
+    function crc32(bytes) {
+        let crc = 0xffffffff;
+        for (const byte of bytes) {
+            crc ^= byte;
+            for (let bit = 0; bit < 8; bit++) {
+                crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+            }
+        }
+        return (crc ^ 0xffffffff) >>> 0;
+    }
+
+    function embedPngDpi(bytes, dpi) {
+        const ppm = Math.round(dpi / 0.0254),
+            type = new TextEncoder().encode('pHYs'),
+            data = new Uint8Array(9),
+            view = new DataView(data.buffer);
+        view.setUint32(0, ppm);
+        view.setUint32(4, ppm);
+        data[8] = 1; // Pixels per metre.
+        const chunkBody = new Uint8Array(type.length + data.length);
+        chunkBody.set(type, 0);
+        chunkBody.set(data, type.length);
+        const chunk = new Uint8Array(4 + chunkBody.length + 4),
+            chunkView = new DataView(chunk.buffer);
+        chunkView.setUint32(0, chunkBody.length);
+        chunk.set(chunkBody, 4);
+        chunkView.setUint32(chunk.length - 4, crc32(chunkBody));
+        // Insert pHYs immediately after IHDR.
+        const ihdrEnd = 8 + 12 + 13,
+            result = new Uint8Array(bytes.length + chunk.length);
+        result.set(bytes.subarray(0, ihdrEnd), 0);
+        result.set(chunk, ihdrEnd);
+        result.set(bytes.subarray(ihdrEnd), ihdrEnd + chunk.length);
+        return result;
+    }
+
+    function embedJpegDpi(bytes, dpi) {
+        const result = new Uint8Array(bytes.length),
+            view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return bytes;
+        let offset = 2;
+        while (offset + 4 < bytes.length && bytes[offset] === 0xff) {
+            const marker = bytes[offset + 1],
+                length = view.getUint16(offset + 2);
+            if (marker === 0xe0 && length >= 16 &&
+                String.fromCharCode(...bytes.subarray(offset + 4, offset + 9)) === 'JFIF\0') {
+                const patched = bytes.slice();
+                patched[offset + 11] = 1; // DPI units.
+                new DataView(patched.buffer).setUint16(offset + 12, dpi);
+                new DataView(patched.buffer).setUint16(offset + 14, dpi);
+                return patched;
+            }
+            if (marker === 0xda || marker === 0xd9) break;
+            offset += 2 + length;
+        }
+        // Insert a minimal JFIF APP0 segment directly after SOI.
+        const app0 = new Uint8Array([
+            0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00,
+            0x01, 0x01, 0x01, (dpi >> 8) & 255, dpi & 255,
+            (dpi >> 8) & 255, dpi & 255, 0x00, 0x00
+        ]);
+        const patched = new Uint8Array(bytes.length + app0.length);
+        patched.set(bytes.subarray(0, 2), 0);
+        patched.set(app0, 2);
+        patched.set(bytes.subarray(2), 2 + app0.length);
+        return patched;
+    }
+
+    function exportCanvasImage() {
+        const width = Math.round(Number(exportWidth.value)),
+            height = Math.round(Number(exportHeight.value)),
+            maxPixels = 40000000;
+
+        if (!Number.isInteger(width) || !Number.isInteger(height) ||
+            width < 320 || height < 240 || width > 10000 || height > 10000 ||
+            width * height > maxPixels) {
+            setExportError('Choose valid dimensions: minimum 320 × 240 px, maximum 10,000 px per side and 40 megapixels total.');
+            return false;
+        }
+        if (!series.length) {
+            setExportError('Load timing and dynamics data before exporting an image.');
+            return false;
+        }
+
+        const output = document.createElement('canvas');
+        output.width = width;
+        output.height = height;
+        const outputContext = output.getContext('2d');
+        if (!outputContext) {
+            setExportError('The browser could not create an export canvas.');
+            return false;
+        }
+
+        const previousContext = ctx,
+            previousTheme = document.documentElement.dataset.theme,
+            previousContrast = document.documentElement.dataset.contrast,
+            previousAxisHover = axisHover,
+            previousColors = { ...COLORS };
+
+        try {
+            // The export theme is temporary and does not alter persisted user preferences.
+            document.documentElement.dataset.theme = exportTheme.value;
+            // Exports always use the high-contrast palette for the selected theme.
+            document.documentElement.dataset.contrast = 'high';
+            const computed = getComputedStyle(document.documentElement),
+                stageA = computed.getPropertyValue('--stage-a').trim(),
+                stageB = computed.getPropertyValue('--stage-b').trim();
+
+            // Scale visual elements according to the ratio between export pixel
+            // area and the on-screen canvas area. Drawing in correspondingly
+            // reduced logical dimensions preserves the requested aspect ratio
+            // while enlarging fonts, strokes, points, margins and spacing.
+            const screenWidth = Math.max(1, canvas.clientWidth),
+                screenHeight = Math.max(1, canvas.clientHeight),
+                automaticScale = Math.sqrt((width * height) / (screenWidth * screenHeight)),
+                manualScale = Number(exportScale.value) / 100,
+                effectiveScale = automaticScale * manualScale,
+                logicalWidth = width / effectiveScale,
+                logicalHeight = height / effectiveScale;
+
+            ctx = outputContext;
+            ctx.setTransform(effectiveScale, 0, 0, effectiveScale, 0, 0);
+            exportRendering = true;
+            axisHover = null;
+            draw(logicalWidth, logicalHeight, true);
+            exportRendering = false;
+            // Restore an identity transform before painting the full-size background.
+            outputContext.setTransform(1, 0, 0, 1, 0, 0);
+
+            // The renderer clears its drawing surface first, so paint the background
+            // afterward using destination-over to keep it behind the visualization.
+            if (!exportTransparent.checked) {
+                outputContext.save();
+                outputContext.globalCompositeOperation = 'destination-over';
+                outputContext.translate(width / 2, height * .45);
+                outputContext.scale(width * .68, height * .68);
+                const gradient = outputContext.createRadialGradient(0, 0, 0, 0, 0, 1);
+                gradient.addColorStop(0, stageA);
+                gradient.addColorStop(1, stageB);
+                outputContext.fillStyle = gradient;
+                outputContext.fillRect(
+                    -width / (2 * width * .68),
+                    -height * .45 / (height * .68),
+                    width / (width * .68),
+                    height / (height * .68)
+                );
+                outputContext.restore();
+            }
+
+            const mime = 'image/png',
+                extension = 'png';
+            output.toBlob(async blob => {
+                if (!blob) {
+                    setExportError('The browser could not encode the exported image. Try smaller dimensions.');
+                    return;
+                }
+                try {
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = `performance-worm-${new Date().toISOString().replace(/[:.]/g, '-')}.${extension}`;
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    closeExportDialog();
+                    message(`Image exported as ${width} × ${height} ${extension.toUpperCase()}.`);
+                } catch (error) {
+                    console.error('Image export failed:', error);
+                    setExportError('An error occurred when exporting the image.');
+                }
+            }, mime, mime === 'image/jpeg' ? 0.95 : undefined);
+            return true;
+        } catch (error) {
+            console.error('Image export failed:', error);
+            setExportError('Image export failed. Try smaller dimensions.');
+            return false;
+        } finally {
+            ctx = previousContext;
+            exportRendering = false;
+            if (previousTheme === undefined) delete document.documentElement.dataset.theme;
+            else document.documentElement.dataset.theme = previousTheme;
+            if (previousContrast === undefined) delete document.documentElement.dataset.contrast;
+            else document.documentElement.dataset.contrast = previousContrast;
+            Object.assign(COLORS, previousColors);
+            axisHover = previousAxisHover;
+            draw();
+        }
+    }
+
+    $('exportImageBtn').addEventListener('click', openExportDialog);
+    $('exportClose').addEventListener('click', closeExportDialog);
+    $('exportCancel').addEventListener('click', closeExportDialog);
+    exportModal.addEventListener('click', event => {
+        if (event.target === exportModal) closeExportDialog();
+    });
+    exportPreset.addEventListener('change', () => {
+        if (exportPreset.value !== 'custom') applyExportPreset(exportPreset.value);
+        else saveExportSettings();
+        setExportError();
+    });
+    exportWidth.addEventListener('input', () => {
+        setExportError();
+        const ratio = exportRatio();
+        updateExportDimensions('width', ratio);
+        matchExportPreset();
+        saveExportSettings();
+    });
+    exportHeight.addEventListener('input', () => {
+        setExportError();
+        const ratio = exportRatio();
+        updateExportDimensions('height', ratio);
+        matchExportPreset();
+        saveExportSettings();
+    });
+    exportLockRatio.addEventListener('change', saveExportSettings);
+    exportTheme.addEventListener('change', saveExportSettings);
+    exportTransparent.addEventListener('change', saveExportSettings);
+    exportScale.addEventListener('input', () => {
+        updateExportScaleLabel();
+        saveExportSettings();
+    });
+    $('exportForm').addEventListener('submit', event => {
+        event.preventDefault();
+        saveExportSettings();
+        exportCanvasImage();
+    });
+
     function loadAudioFile(f) {
         if (!f) return;
         if (!f.type.startsWith('audio/')) {
@@ -1785,6 +2177,7 @@
         }
         playhead = 0;
         rebuild(true);
+        updateExportButtonState();
         message(kind === 'timing' ? `Loaded ${data.length} tapping observations.` :
             `Loaded ${data.length.toLocaleString()} dynamics samples.`);
     }
@@ -1839,6 +2232,7 @@
             } else handleAudioFile(file)
         })
     }
+    updateExportButtonState();
     window.addEventListener('resize', resize);
     resize();
     updateClock();

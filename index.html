@@ -119,6 +119,10 @@
           <input disabled id="playbackOffset" class="playback-offset-slider" type="range"
             min="-3" max="3" step="0.01" value="0">
         </section>
+        <section class="sidebar-section export-section">
+          <h2>EXPORT</h2>
+          <button id="exportImageBtn" class="export-image-button" type="button">Export image</button>
+        </section>
         <section class="sidebar-section theme-section">
           <h2>THEME</h2>
           <div class="theme-controls">
@@ -201,6 +205,54 @@
           id="mismatchCancel">Cancel</button><button class="primary"
           id="mismatchOk">OK</button></div>
     </div>
+  </div>
+  <div class="modal-backdrop export-backdrop" id="exportModal" role="dialog"
+    aria-modal="true" aria-labelledby="exportTitle">
+    <form class="modal export-modal" id="exportForm">
+      <div class="export-modal-heading">
+        <h2 id="exportTitle">Export image</h2>
+        <button class="export-close" id="exportClose" type="button"
+          aria-label="Close export dialog" title="Close">×</button>
+      </div>
+      <label class="export-field">Preset
+        <select id="exportPreset">
+          <option value="fhd1x1">Full HD screen, Square (1920 × 1920)</option>
+          <option value="fhd4x3">Full HD screen, Landscape (1920 × 1440)</option>
+          <option value="uhd1x1">High resolution, Square (4000 × 4000)</option>
+          <option value="uhd4x3">High resolution, Landscape (4000 × 3000)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </label>
+      <div class="export-dimensions">
+        <label>Width (px)<input id="exportWidth" type="number" min="320" max="10000"
+          step="1" value="2400" required></label>
+        <label>Height (px)<input id="exportHeight" type="number" min="240" max="10000"
+          step="1" value="1350" required></label>
+      </div>
+      <label class="export-check-row" for="exportLockRatio">
+        <input id="exportLockRatio" type="checkbox" checked>
+        Maintain aspect ratio
+      </label>
+      <label class="export-scale-field" for="exportScale">
+        <span>Element scale <output id="exportScaleValue" for="exportScale">100%</output></span>
+        <input id="exportScale" type="range" min="50" max="300" step="25" value="100">
+      </label>
+      <label class="export-field">Theme
+        <select id="exportTheme">
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </label>
+      <label class="export-check-row" for="exportTransparent">
+        <input id="exportTransparent" type="checkbox">
+        Transparent background
+      </label>
+      <p class="export-error" id="exportError" role="alert" hidden></p>
+      <div class="modal-actions export-actions">
+        <button id="exportCancel" type="button">Cancel</button>
+        <button class="primary" id="exportConfirm" type="submit">Export</button>
+      </div>
+    </form>
   </div>
   <input id="timingFile" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain"
     hidden>
