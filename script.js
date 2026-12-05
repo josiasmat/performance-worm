@@ -80,6 +80,9 @@
     function restorePreferences() {
         $('smoothTempo').value = readStore(safeStore('sessionStorage'), 'pw.smoothTempo', '1.2');
         $('smoothDyn').value = readStore(safeStore('sessionStorage'), 'pw.smoothDyn', '1.2');
+        $('hybridMix').value = Math.max(0, Math.min(100, Number(
+            readStore(safeStore('sessionStorage'), 'pw.hybridMix', '40'))));
+        updateHybridBalanceLabels();
         const savedMode = readStore(safeStore('sessionStorage'), 'pw.mode', '2d');
         mode = savedMode === '3d' ? '3d' : '2d';
         $('pointSize').value = Math.max(5, Math.min(30, Number(readStore(safeStore('localStorage'), 'pw.pointSize',
@@ -91,6 +94,10 @@
             'true';
         $('dataPointBorders').checked = readStore(safeStore('localStorage'), 'pw.dataPointBorders', 'true') ===
             'true';
+        $('tempoDeviation').setAttribute('aria-pressed',
+            String(readStore(safeStore('sessionStorage'), 'pw.tempoDeviation', 'false') === 'true'));
+        $('dynamicsDeviation').setAttribute('aria-pressed',
+            String(readStore(safeStore('sessionStorage'), 'pw.dynamicsDeviation', 'false') === 'true'));
         playbackOffsetMs = Math.max(-1000, Math.min(1000, Number(readStore(safeStore('localStorage'),
             'pw.playbackOffsetMs', '0')) || 0));
         $('playbackOffset').value = Math.log10(playbackOffsetMs);
@@ -168,19 +175,80 @@
         return vals
     }
 
+    // Smoothing windows are expressed in seconds, not sample counts. This keeps
+    // the controls meaningful when observations are irregularly spaced.
+    function windowSlice(data, t, radius) {
+        const lo = lowerBound(data, t - radius);
+        const hi = upperBound(data, t + radius);
+        return data.slice(lo, hi);
+    }
+
+    function solvePolynomialAtCenter(samples, key, order) {
+        // Least-squares polynomial fit in normalized time coordinates.
+        // The requested output is the fitted value at x=0 (the intercept).
+        const n = order + 1;
+        const matrix = Array.from({ length: n }, () => Array(n + 1).fill(0));
+        for (const p of samples) {
+            const powers = Array(2 * order + 1).fill(1);
+            for (let k = 1; k < powers.length; k++) powers[k] = powers[k - 1] * p.x;
+            for (let row = 0; row < n; row++) {
+                for (let col = 0; col < n; col++) {
+                    matrix[row][col] += p.w * powers[row + col];
+                }
+                matrix[row][n] += p.w * p[key] * powers[row];
+            }
+        }
+
+        // Gaussian elimination with partial pivoting.
+        for (let col = 0; col < n; col++) {
+            let pivot = col;
+            for (let row = col + 1; row < n; row++) {
+                if (Math.abs(matrix[row][col]) > Math.abs(matrix[pivot][col])) pivot = row;
+            }
+            if (Math.abs(matrix[pivot][col]) < 1e-11) return null;
+            [matrix[col], matrix[pivot]] = [matrix[pivot], matrix[col]];
+            const divisor = matrix[col][col];
+            for (let j = col; j <= n; j++) matrix[col][j] /= divisor;
+            for (let row = 0; row < n; row++) {
+                if (row === col) continue;
+                const factor = matrix[row][col];
+                for (let j = col; j <= n; j++) matrix[row][j] -= factor * matrix[col][j];
+            }
+        }
+        return matrix[0][n];
+    }
+
     function gaussianAt(data, t, key, sigma) {
         if (sigma <= 0) return interpolate(data, t, key);
-        let sum = 0,
-            wSum = 0;
-        const cutoff = 3 * sigma;
-        for (const p of data) {
-            const d = p.t - t;
-            if (Math.abs(d) > cutoff) continue;
-            const w = Math.exp(-0.5 * (d / sigma) ** 2);
+        const points = windowSlice(data, t, 3 * sigma);
+        let sum = 0, wSum = 0;
+        for (const p of points) {
+            const d = (p.t - t) / sigma;
+            const w = Math.exp(-0.5 * d * d);
             sum += p[key] * w;
-            wSum += w
+            wSum += w;
         }
-        return wSum ? sum / wSum : interpolate(data, t, key)
+        return wSum ? sum / wSum : interpolate(data, t, key);
+    }
+
+    function quadraticAt(data, t, key, sigma, order) {
+        const radius = 2 * sigma;
+        const points = windowSlice(data, t, radius);
+        if (points.length < order + 1) return gaussianAt(data, t, key, sigma);
+        const samples = points.map(p => ({
+            ...p,
+            x: (p.t - t) / radius,
+            w: 1
+        }));
+        return solvePolynomialAtCenter(samples, key, order) ?? gaussianAt(data, t, key, sigma);
+    }
+
+    function smoothAt(data, t, key, sigma, quadraticMix) {
+        if (sigma <= 0) return interpolate(data, t, key);
+        const gaussian = gaussianAt(data, t, key, sigma);
+        const quadratic = quadraticAt(data, t, key, sigma, 2);
+        const mix = Math.max(0, Math.min(1, quadraticMix));
+        return gaussian * (1 - mix) + quadratic * mix;
     }
 
     function interpolate(data, t, key) {
@@ -266,11 +334,14 @@
         }
         const raw = alignDynamics();
         const st = +$('smoothTempo').value,
-            sd = +$('smoothDyn').value;
+            sd = +$('smoothDyn').value,
+            hybridMix = Number($('hybridMix').value) / 100;
         series = raw.map(p => ({
             t: p.t,
-            bpm: gaussianAt(raw, p.t, 'bpm', st),
-            db: gaussianAt(raw, p.t, 'db', sd)
+            rawBpm: p.bpm,
+            rawDb: p.db,
+            bpm: smoothAt(raw, p.t, 'bpm', st, hybridMix),
+            db: smoothAt(raw, p.t, 'db', sd, hybridMix)
         }));
         plotBounds = calculateBounds();
         updateDuration();
@@ -328,18 +399,20 @@
             ymin = Infinity,
             ymax = -Infinity;
         for (const p of series) {
-            if (p.bpm < xmin) xmin = p.bpm;
-            if (p.bpm > xmax) xmax = p.bpm;
-            if (p.db < ymin) ymin = p.db;
-            if (p.db > ymax) ymax = p.db
+            const sourceTempo = Number.isFinite(p.rawBpm) ? p.rawBpm : p.bpm,
+                sourceDynamics = Number.isFinite(p.rawDb) ? p.rawDb : p.db;
+            if (sourceTempo < xmin) xmin = sourceTempo;
+            if (sourceTempo > xmax) xmax = sourceTempo;
+            if (sourceDynamics < ymin) ymin = sourceDynamics;
+            if (sourceDynamics > ymax) ymax = sourceDynamics
         }
         const xp = (xmax - xmin) || 10,
             yp = (ymax - ymin) || 10;
         return {
-            xmin: Math.max(0, xmin - xp * .12),
-            xmax: xmax + xp * .12,
-            ymin: ymin - yp * .12,
-            ymax: ymax + yp * .12
+            xmin: Math.max(0, xmin - xp * .025),
+            xmax: xmax + xp * .025,
+            ymin: ymin - yp * .015,
+            ymax: ymax + yp * .015
         }
     }
 
@@ -579,6 +652,30 @@
             }
             ctx.globalAlpha = 1
         }
+        const showTempoDeviation = $('tempoDeviation').getAttribute('aria-pressed') === 'true',
+            showDynamicsDeviation = $('dynamicsDeviation').getAttribute('aria-pressed') === 'true';
+        if (showTempoDeviation || showDynamicsDeviation) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(130,144,161,.72)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < end; i++) {
+                const p = series[i];
+                if (!Number.isFinite(p.rawBpm) || !Number.isFinite(p.rawDb)) continue;
+                const x0 = Math.max(pad.l, Math.min(pad.l + pw, sx(p.bpm))),
+                    y0 = Math.max(pad.t, Math.min(pad.t + ph, sy(p.db))),
+                    x1 = Math.max(pad.l, Math.min(pad.l + pw, sx(showTempoDeviation ? p.rawBpm : p.bpm))),
+                    y1 = Math.max(pad.t, Math.min(pad.t + ph, sy(showDynamicsDeviation ? p.rawDb : p.db)));
+                if (Math.hypot(x1 - x0, y1 - y0) < .5) continue;
+                const age = series.length <= 1 ? 0 : (series.length - 1 - i) / (series.length - 1),
+                    pointAlpha = $('decayOpacity').checked ? .18 + .82 * (1 - age * decay) : 1;
+                ctx.globalAlpha = .72 * pointAlpha;
+                ctx.beginPath();
+                ctx.moveTo(x0, y0);
+                ctx.lineTo(x1, y1);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
         for (let i = 0; i < end; i++) {
             const p = series[i],
                 age = series.length <= 1 ? 0 : (series.length - 1 - i) / (series.length - 1);
@@ -768,6 +865,38 @@
                 ctx.stroke()
             }
             ctx.globalAlpha = 1
+        }
+        const showTempoDeviation = $('tempoDeviation').getAttribute('aria-pressed') === 'true',
+            showDynamicsDeviation = $('dynamicsDeviation').getAttribute('aria-pressed') === 'true';
+        if (showTempoDeviation || showDynamicsDeviation) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(130,144,161,.72)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < n; i++) {
+                const p = series[i];
+                if (!Number.isFinite(p.rawBpm) || !Number.isFinite(p.rawDb)) continue;
+                const smoothed = project({
+                        x: Math.max(-.5, Math.min(.5, (p.bpm - (b.xmin + b.xmax) / 2) / (b.xmax - b.xmin))),
+                        y: Math.max(-.5, Math.min(.5, (p.db - (b.ymin + b.ymax) / 2) / (b.ymax - b.ymin))),
+                        z: (duration / 2 - p.t) / (duration || 1)
+                    }),
+                    deviationEnd = project({
+                        x: Math.max(-.5, Math.min(.5, ((showTempoDeviation ? p.rawBpm : p.bpm) -
+                            (b.xmin + b.xmax) / 2) / (b.xmax - b.xmin))),
+                        y: Math.max(-.5, Math.min(.5, ((showDynamicsDeviation ? p.rawDb : p.db) -
+                            (b.ymin + b.ymax) / 2) / (b.ymax - b.ymin))),
+                        z: (duration / 2 - p.t) / (duration || 1)
+                    });
+                if (Math.hypot(deviationEnd.x - smoothed.x, deviationEnd.y - smoothed.y) < .5) continue;
+                const age = series.length <= 1 ? 0 : (series.length - 1 - i) / (series.length - 1),
+                    pointAlpha = $('decayOpacity').checked ? .18 + .82 * (1 - age * decay) : 1;
+                ctx.globalAlpha = .72 * pointAlpha;
+                ctx.beginPath();
+                ctx.moveTo(smoothed.x, smoothed.y);
+                ctx.lineTo(deviationEnd.x, deviationEnd.y);
+                ctx.stroke();
+            }
+            ctx.restore();
         }
         for (let i = 0; i < n; i++) {
             const p = series[i],
@@ -959,7 +1088,9 @@
         }
     });
 
-    let smoothingSyncEnabled = false;
+    let smoothingSyncEnabled = readStore(safeStore('localStorage'), 'pw.smoothingSync', 'false') === 'true';
+    $('smoothingSync').setAttribute('aria-pressed', String(smoothingSyncEnabled));
+    $('smoothingSync').classList.toggle('active', smoothingSyncEnabled);
 
     function setSmoothingValue(id, value) {
         const input = $(id);
@@ -987,8 +1118,21 @@
         rebuild();
     });
 
+    function updateHybridBalanceLabels() {
+        const quadratic = Math.max(0, Math.min(100, Number($('hybridMix').value)));
+        $('gaussianMixLabel').textContent = `${100 - quadratic}% Gaussian`;
+        $('quadraticMixLabel').textContent = `Quadratic ${quadratic}%`;
+    }
+
+    $('hybridMix').addEventListener('input', () => {
+        updateHybridBalanceLabels();
+        writeStore(safeStore('sessionStorage'), 'pw.hybridMix', $('hybridMix').value);
+        rebuild();
+    });
+
     $('smoothingSync').addEventListener('click', () => {
         smoothingSyncEnabled = !smoothingSyncEnabled;
+        writeStore(safeStore('localStorage'), 'pw.smoothingSync', smoothingSyncEnabled);
         if (smoothingSyncEnabled) {
             const average = (Number($('smoothTempo').value) + Number($('smoothDyn').value)) / 2;
             setSmoothingValue('smoothTempo', average);
@@ -1149,6 +1293,17 @@
         applyPlaybackOffset(previousOffsetMs);
     });
     $('connectPoints').addEventListener('change', draw);
+    function bindDeviationToggle(id, storageKey) {
+        const button = $(id);
+        button.addEventListener('click', () => {
+            const enabled = button.getAttribute('aria-pressed') !== 'true';
+            button.setAttribute('aria-pressed', String(enabled));
+            writeStore(safeStore('sessionStorage'), storageKey, enabled);
+            draw();
+        });
+    }
+    bindDeviationToggle('tempoDeviation', 'pw.tempoDeviation');
+    bindDeviationToggle('dynamicsDeviation', 'pw.dynamicsDeviation');
     const app = $('app');
     const sidebarIsMobile = () => window.matchMedia('(max-width:760px)').matches;
 

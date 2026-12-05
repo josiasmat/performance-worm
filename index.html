@@ -59,14 +59,25 @@
         </section>
         <section class="sidebar-section">
           <div class="section-heading"><h2>SMOOTHING</h2><button id="smoothingSync" class="section-action" type="button" aria-pressed="false" title="Synchronize tempo and dynamics smoothing">Sync</button></div>
-          <div class="control range-control"><label
-              for="smoothTempo">Tempo</label><input id="smoothTempo"
+          <div class="control range-control"><div class="range-label-row"><label
+              for="smoothTempo">Tempo</label><button id="tempoDeviation" class="dev-toggle" type="button"
+              aria-pressed="false" title="Show tempo smoothing deviation">dev</button></div><input id="smoothTempo"
               type="range" min="0" max="8" step="0.1" value="1.2"><output
               id="smoothTempoVal">1.2 s</output></div>
-          <div class="control range-control"><label
-              for="smoothDyn">Dynamics</label><input id="smoothDyn" type="range"
+          <div class="control range-control"><div class="range-label-row"><label
+              for="smoothDyn">Dynamics</label><button id="dynamicsDeviation" class="dev-toggle" type="button"
+              aria-pressed="false" title="Show dynamics smoothing deviation">dev</button></div><input id="smoothDyn" type="range"
               min="0" max="8" step="0.1" value="1.2"><output
               id="smoothDynVal">1.2 s</output></div>
+          <div class="control range-control hybrid-balance-control" id="hybridMixControl">
+            <div class="hybrid-balance-labels" aria-hidden="true">
+              <span id="gaussianMixLabel">60% Gaussian</span>
+              <span class="hybrid-balance-title">Filter balance</span>
+              <span id="quadraticMixLabel">Quadratic 40%</span>
+            </div>
+            <input id="hybridMix" type="range" min="0" max="100" step="1" value="40"
+              aria-label="Filter balance: percentage of Quadratic (Savitzky-Golay) smoothing">
+          </div>
         </section>
         <section class="sidebar-section">
           <h2>APPEARANCE</h2>

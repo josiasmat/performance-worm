@@ -1325,3 +1325,76 @@ body {
     border-color: var(--accent);
     color: #fff;
 }
+
+
+/* Hybrid smoothing balance */
+.sidebar-section .hybrid-balance-control {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+    white-space: normal;
+}
+.sidebar-section .hybrid-balance-labels {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: baseline;
+    gap: 5px;
+    width: 100%;
+    font-size: 10px;
+    line-height: 1.3;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+.sidebar-section .hybrid-balance-labels span:first-child {
+    text-align: left;
+}
+.sidebar-section .hybrid-balance-labels .hybrid-balance-title {
+    text-align: center;
+    color: var(--text);
+    font-weight: 400;
+    white-space: nowrap;
+}
+.sidebar-section .hybrid-balance-labels span:last-child {
+    text-align: right;
+}
+.sidebar-section .hybrid-balance-control input[type="range"] {
+    width: 100%;
+    min-width: 0;
+    accent-color: var(--accent);
+}
+
+
+/* Per-axis smoothing deviation switches */
+.sidebar-section .range-label-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 18px;
+}
+.sidebar-section .range-label-row > label {
+    margin: 0;
+}
+.sidebar-section .dev-toggle {
+    appearance: none;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 1px 5px;
+    min-width: 27px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 9px;
+    line-height: 1.35;
+    cursor: pointer;
+}
+.sidebar-section .dev-toggle[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+.sidebar-section .dev-toggle:focus-visible {
+    outline: 2px solid var(--cyan);
+    outline-offset: 2px;
+}
