@@ -33,7 +33,15 @@
             dynamics: null
         },
         axisHitBoxes = [],
-        axisHover = null;
+        axisHover = null,
+        axisRangeDrag = null;
+    const axisLabelLayer = $('axisLabelLayer'),
+        axisTickLabels = $('axisTickLabels'),
+        axisFloatingLabel = $('axisFloatingLabel'),
+        axisFloatingTempo = $('axisFloatingTempo'),
+        axisFloatingDynamics = $('axisFloatingDynamics'),
+        axisCrosshairV = $('axisCrosshairV'),
+        axisCrosshairH = $('axisCrosshairH');
     const COLORS = {
         accent: '#e35d52',
         cyan: '#70c9d5',
@@ -81,7 +89,7 @@
         $('smoothTempo').value = readStore(safeStore('sessionStorage'), 'pw.smoothTempo', '1.2');
         $('smoothDyn').value = readStore(safeStore('sessionStorage'), 'pw.smoothDyn', '1.2');
         $('hybridMix').value = Math.max(0, Math.min(100, Number(
-            readStore(safeStore('sessionStorage'), 'pw.hybridMix', '40'))));
+            readStore(safeStore('sessionStorage'), 'pw.hybridMix', '20'))));
         updateHybridBalanceLabels();
         const savedMode = readStore(safeStore('sessionStorage'), 'pw.mode', '2d');
         mode = savedMode === '3d' ? '3d' : '2d';
@@ -246,7 +254,7 @@
     function smoothAt(data, t, key, sigma, quadraticMix) {
         if (sigma <= 0) return interpolate(data, t, key);
         const gaussian = gaussianAt(data, t, key, sigma);
-        const quadratic = quadraticAt(data, t, key, sigma, 2);
+        const quadratic = quadraticAt(data, t, key, sigma * 1.7, 2);
         const mix = Math.max(0, Math.min(1, quadraticMix));
         return gaussian * (1 - mix) + quadratic * mix;
     }
@@ -495,13 +503,22 @@
         ctx.clearRect(0, 0, w, h);
         axisHitBoxes = [];
         if (!series.length) {
+            axisLabelLayer.classList.add('hidden');
+            hideFloatingAxisLabel();
+            hideCoordinateGuides();
             ctx.fillStyle = COLORS.muted;
             ctx.textAlign = 'center';
             ctx.font = '14px system-ui';
             ctx.fillText('Load timing and dynamics CSV files to visualize a performance', w / 2, h / 2 - 8);
             return
         }
-        mode === '2d' ? draw2d(w, h) : draw3d(w, h)
+        if (mode === '2d') draw2d(w, h);
+        else {
+            axisLabelLayer.classList.add('hidden');
+            hideFloatingAxisLabel();
+            hideCoordinateGuides();
+            draw3d(w, h);
+        }
     }
 
     function pointColor(saturation, alpha) {
@@ -582,16 +599,138 @@
         return value.toFixed(isIoiMode() ? 2 : 1);
     }
 
-    function draw2d(w, h) {
+    function get2DLayout(w, h) {
         const b = bounds(),
-            pad = {
-                l: 64,
-                r: 28,
-                t: 48,
-                b: 52
-            },
+            pad = { l: 64, r: 28, t: 48, b: 52 },
             pw = w - pad.l - pad.r,
             ph = h - pad.t - pad.b;
+        return { b, pad, pw, ph };
+    }
+
+    function renderAxisLabels2d(w, h, layout) {
+        const { b, pad, pw, ph } = layout;
+        axisLabelLayer.classList.remove('hidden');
+        axisLabelLayer.querySelector('.tempo-hover-zone').style.cssText =
+            `left:${pad.l}px;top:${pad.t + ph}px;width:${pw}px;height:18px`;
+        axisLabelLayer.querySelector('.dynamics-hover-zone').style.cssText =
+            `left:28px;top:${pad.t}px;width:${Math.max(0, pad.l - 28)}px;height:${ph}px`;
+        axisTickLabels.replaceChildren();
+        for (let i = 0; i <= 5; i++) {
+            const x = pad.l + pw * i / 5;
+            const label = document.createElement('div');
+            label.className = 'axis-tick-label tempo-tick';
+            label.dataset.axis = 'tempo';
+            label.dataset.value = String(b.xmin + (b.xmax - b.xmin) * i / 5);
+            label.textContent = formatTempoValue(+label.dataset.value);
+            label.style.left = `${x}px`;
+            label.style.top = `${pad.t + ph + 10}px`;
+            axisTickLabels.appendChild(label);
+        }
+        for (let i = 0; i <= 5; i++) {
+            const y = pad.t + ph - ph * i / 5;
+            const label = document.createElement('div');
+            label.className = 'axis-tick-label dynamics-tick';
+            label.dataset.axis = 'dynamics';
+            label.dataset.value = String(b.ymin + (b.ymax - b.ymin) * i / 5);
+            label.textContent = (+label.dataset.value).toFixed(1);
+            label.style.left = `${pad.l - 10}px`;
+            label.style.top = `${y}px`;
+            axisTickLabels.appendChild(label);
+        }
+        if (!axisRangeDrag) hideFloatingAxisLabel();
+    }
+
+    function valueAtAxisPointer(axis, clientX, clientY) {
+        const rect = canvas.getBoundingClientRect(),
+            w = canvas.clientWidth,
+            h = canvas.clientHeight,
+            { b, pad, pw, ph } = get2DLayout(w, h);
+        if (axis === 'tempo') {
+            const x = Math.max(pad.l, Math.min(pad.l + pw, clientX - rect.left));
+            return b.xmin + (x - pad.l) / pw * (b.xmax - b.xmin);
+        }
+        const y = Math.max(pad.t, Math.min(pad.t + ph, clientY - rect.top));
+        return b.ymin + (pad.t + ph - y) / ph * (b.ymax - b.ymin);
+    }
+
+    function setFloatingAxisValue(axis, clientX, clientY, displayValue = null) {
+        const rect = canvas.getBoundingClientRect(),
+            { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight),
+            value = valueAtAxisPointer(axis, clientX, clientY),
+            shownValue = Number.isFinite(displayValue) ? displayValue : value,
+            element = axis === 'tempo' ? axisFloatingTempo : axisFloatingDynamics;
+
+        element.textContent = axis === 'tempo' ? formatTempoValue(shownValue) : shownValue.toFixed(1);
+        element.classList.add('visible');
+
+        if (axis === 'tempo') {
+            const x = Math.max(pad.l, Math.min(pad.l + pw, clientX - rect.left));
+            element.style.left = `${x}px`;
+            element.style.top = `${pad.t + ph - 6}px`;
+        } else {
+            const y = Math.max(pad.t, Math.min(pad.t + ph, clientY - rect.top));
+            element.style.left = `${pad.l + 5}px`;
+            element.style.top = `${y}px`;
+        }
+    }
+
+    function updateFloatingAxisLabel(axis, clientX, clientY, displayValue = null) {
+        axisFloatingTempo.classList.toggle('visible', axis === 'tempo');
+        axisFloatingDynamics.classList.toggle('visible', axis === 'dynamics');
+        axisFloatingLabel.classList.add('visible');
+        setFloatingAxisValue(axis, clientX, clientY, displayValue);
+    }
+
+    function updateFloatingAxisLabels(clientX, clientY) {
+        axisFloatingLabel.classList.add('visible');
+        setFloatingAxisValue('tempo', clientX, clientY);
+        setFloatingAxisValue('dynamics', clientX, clientY);
+    }
+
+    function hideFloatingAxisLabel() {
+        if (axisRangeDrag) return;
+        axisFloatingLabel.classList.remove('visible');
+        axisFloatingTempo.classList.remove('visible');
+        axisFloatingDynamics.classList.remove('visible');
+        axisTickLabels.querySelectorAll('.axis-tick-label').forEach(el => el.style.visibility = '');
+    }
+
+    function hideCoordinateGuides() {
+        axisCrosshairV.classList.remove('visible');
+        axisCrosshairH.classList.remove('visible');
+        hideFloatingAxisLabel();
+    }
+
+    function updateCoordinateGuides(x, y, showVertical, showHorizontal, showAxisLabel) {
+        const { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+        const clampedX = Math.max(pad.l, Math.min(pad.l + pw, x));
+        const clampedY = Math.max(pad.t, Math.min(pad.t + ph, y));
+
+        axisCrosshairV.classList.toggle('visible', showVertical);
+        axisCrosshairH.classList.toggle('visible', showHorizontal);
+        axisCrosshairV.style.left = `${clampedX}px`;
+        axisCrosshairV.style.top = `${pad.t}px`;
+        axisCrosshairV.style.height = `${ph + 28}px`;
+        axisCrosshairH.style.left = `${Math.max(0, pad.l - 28)}px`;
+        axisCrosshairH.style.top = `${clampedY}px`;
+        axisCrosshairH.style.width = `${pw + 28}px`;
+
+        if (showAxisLabel) {
+            const rect = canvas.getBoundingClientRect();
+            updateFloatingAxisLabels(
+                rect.left + clampedX,
+                rect.top + clampedY
+            );
+        }
+    }
+
+    function draw2d(w, h) {
+        const layout = get2DLayout(w, h),
+            b = layout.b,
+            pad = layout.pad,
+            pw = layout.pw,
+            ph = layout.ph;
+        renderAxisLabels2d(w, h, layout);
         ctx.strokeStyle = COLORS.grid;
         ctx.lineWidth = 1;
         ctx.fillStyle = COLORS.muted;
@@ -603,7 +742,7 @@
             ctx.moveTo(x, pad.t);
             ctx.lineTo(x, pad.t + ph);
             ctx.stroke();
-            ctx.fillText(formatTempoValue(b.xmin + (b.xmax - b.xmin) * i / 5), x, pad.t + ph + 22)
+            
         }
         ctx.textAlign = 'right';
         for (let i = 0; i <= 5; i++) {
@@ -612,7 +751,7 @@
             ctx.moveTo(pad.l, y);
             ctx.lineTo(pad.l + pw, y);
             ctx.stroke();
-            ctx.fillText((b.ymin + (b.ymax - b.ymin) * i / 5).toFixed(1), pad.l - 10, y + 4)
+            
         }
         ctx.textAlign = 'center';
         ctx.fillStyle = axisLabelStyle('tempo');
@@ -624,7 +763,7 @@
         ctx.fillStyle = axisLabelStyle('dynamics');
         ctx.fillText('DYNAMICS', 0, 0);
         ctx.restore();
-        registerAxisHit('dynamics', 17, pad.t + ph / 2, 90, 24);
+        registerAxisHit('dynamics', 17, pad.t + ph / 2, 24, 90);
         const sx = x => pad.l + (x - b.xmin) / (b.xmax - b.xmin) * pw,
             sy = y => pad.t + ph - (y - b.ymin) / (b.ymax - b.ymin) * ph;
         const end = upperBoundTime(playhead),
@@ -944,7 +1083,7 @@
         ctx.fillStyle = COLORS.muted;
         ctx.font = '11px system-ui';
         ctx.textAlign = 'left';
-        ctx.fillText('Drag to rotate · Scroll to zoom', 18, h - 16)
+        ctx.fillText('Drag to rotate', 18, h - 16)
     }
 
     function stopPlayback() {
@@ -1163,6 +1302,133 @@
         updateClock();
         draw()
     });
+    function stateValueForDrag(axis) {
+        if (!axisRangeDrag || axisRangeDrag.axis !== axis) return null;
+        const range = manualRanges[axis];
+        return axisRangeDrag.selectedLimit === 'min' ? range.min : range.max;
+    }
+
+    function beginAxisRangeDrag(axis, selectionValue, referenceValue, e) {
+        if (mode !== '2d' || !Number.isFinite(selectionValue) || !Number.isFinite(referenceValue)) return;
+        const current = bounds(),
+            min = axis === 'tempo' ? current.xmin : current.ymin,
+            max = axis === 'tempo' ? current.xmax : current.ymax,
+            midpoint = (min + max) / 2,
+            selectedLimit = selectionValue > midpoint ? 'max' : selectionValue < midpoint ? 'min' : null;
+        if (!selectedLimit) return;
+        const { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight),
+            rect = canvas.getBoundingClientRect(),
+            pointerX = e.clientX - rect.left,
+            pointerY = e.clientY - rect.top,
+            startQ = axis === 'tempo'
+                ? (pointerX - pad.l) / pw
+                : (pad.t + ph - pointerY) / ph;
+        if (axisModes[axis] !== 'manual') {
+            manualRanges[axis] = { min, max };
+            axisModes[axis] = 'manual';
+            syncAxisInputs();
+        }
+        axisRangeDrag = {
+            axis,
+            selectedLimit,
+            referenceValue,
+            startX: e.clientX,
+            startY: e.clientY,
+            startQ,
+            plotWidth: pw,
+            plotHeight: ph,
+            startRange: { min, max }
+        };
+        axisLabelLayer.classList.add('dragging');
+        axisLabelLayer.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        draw();
+    }
+
+    axisLabelLayer.addEventListener('pointermove', e => {
+        if (mode !== '2d') return;
+        if (axisRangeDrag) {
+            const state = axisRangeDrag,
+                minGap = 0.1,
+                epsilon = 1e-6,
+                qRaw = state.axis === 'tempo'
+                    ? state.startQ + (e.clientX - state.startX) / state.plotWidth
+                    : state.startQ - (e.clientY - state.startY) / state.plotHeight,
+                q = Math.max(epsilon, Math.min(1 - epsilon, qRaw)),
+                fixedMin = state.startRange.min,
+                fixedMax = state.startRange.max;
+            // Solve the axis mapping directly so the original reference value
+            // remains under the pointer throughout the drag.
+            let next = state.selectedLimit === 'max'
+                ? fixedMin + (state.referenceValue - fixedMin) / q
+                : (state.referenceValue - q * fixedMax) / (1 - q);
+            if (state.axis === 'tempo' && state.selectedLimit === 'min') next = Math.max(0, next);
+            if (state.selectedLimit === 'min') next = Math.min(next, fixedMax - minGap);
+            else next = Math.max(next, fixedMin + minGap);
+            manualRanges[state.axis] = {
+                min: state.selectedLimit === 'min' ? next : fixedMin,
+                max: state.selectedLimit === 'max' ? next : fixedMax
+            };
+            syncAxisInputs();
+            draw();
+            updateFloatingAxisLabel(state.axis, e.clientX, e.clientY, state.referenceValue);
+            const canvasRect = canvas.getBoundingClientRect();
+            updateCoordinateGuides(
+                e.clientX - canvasRect.left,
+                e.clientY - canvasRect.top,
+                state.axis === 'tempo',
+                state.axis === 'dynamics',
+                false
+            );
+            return;
+        }
+        const target = e.target.closest('[data-axis]');
+        const rect = axisLabelLayer.getBoundingClientRect();
+        let axis = target?.dataset.axis || null;
+        if (!axis) {
+            const x = e.clientX - rect.left, y = e.clientY - rect.top;
+            const { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+            if (x >= pad.l && x <= pad.l + pw &&
+                y >= pad.t + ph + 5 && y <= pad.t + ph + 23) axis = 'tempo';
+            else if (x >= 30 && x <= pad.l - 18 && y >= pad.t && y <= pad.t + ph) axis = 'dynamics';
+        }
+        if (axis) {
+            updateFloatingAxisLabel(axis, e.clientX, e.clientY);
+            const canvasRect = canvas.getBoundingClientRect();
+            const px = e.clientX - canvasRect.left;
+            const py = e.clientY - canvasRect.top;
+            updateCoordinateGuides(px, py, axis === 'tempo', axis === 'dynamics', false);
+        } else {
+            hideFloatingAxisLabel();
+            hideCoordinateGuides();
+        }
+    });
+
+    axisLabelLayer.addEventListener('pointerdown', e => {
+        if (mode !== '2d') return;
+        const tick = e.target.closest('.axis-tick-label'),
+            zone = e.target.closest('.axis-hover-zone'),
+            axis = tick?.dataset.axis || zone?.dataset.axis;
+        if (!axis) return;
+        const selectionValue = tick ? Number(tick.dataset.value) : valueAtAxisPointer(axis, e.clientX, e.clientY),
+            referenceValue = valueAtAxisPointer(axis, e.clientX, e.clientY);
+        beginAxisRangeDrag(axis, selectionValue, referenceValue, e);
+    });
+
+    function finishAxisRangeDrag(e) {
+        if (!axisRangeDrag) return;
+        axisRangeDrag = null;
+        axisLabelLayer.classList.remove('dragging');
+        if (axisLabelLayer.hasPointerCapture(e.pointerId)) axisLabelLayer.releasePointerCapture(e.pointerId);
+        syncAxisInputs();
+        draw();
+    }
+    axisLabelLayer.addEventListener('pointerup', finishAxisRangeDrag);
+    axisLabelLayer.addEventListener('pointercancel', finishAxisRangeDrag);
+    axisLabelLayer.addEventListener('pointerleave', e => {
+        if (!axisRangeDrag && !axisLabelLayer.contains(e.relatedTarget)) hideFloatingAxisLabel();
+    });
+
     canvas.addEventListener('pointermove', e => {
         if (drag) return;
         const r = canvas.getBoundingClientRect(),
@@ -1170,11 +1436,25 @@
             y = e.clientY - r.top;
         const hit = axisHitBoxes.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
         const next = hit?.axis || null;
+        const { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+        const inPlot = mode === '2d' && x >= pad.l && x <= pad.l + pw &&
+            y >= pad.t && y <= pad.t + ph;
         if (next !== axisHover) {
             axisHover = next;
-            canvas.style.cursor = next ? 'pointer' : (mode === '3d' ? 'grab' : 'default');
-            draw()
+            canvas.style.cursor = next ? 'pointer' : (mode === '3d' ? 'grab' : (inPlot ? 'crosshair' : 'default'));
+            draw();
+        } else if (mode === '2d') {
+            canvas.style.cursor = next ? 'pointer' : (inPlot ? 'crosshair' : 'default');
         }
+        if (inPlot && !next) {
+            updateCoordinateGuides(x, y, true, true, true);
+        } else if (!axisLabelLayer.contains(e.target)) {
+            hideCoordinateGuides();
+        }
+    });
+    canvas.addEventListener('pointerleave', () => {
+        if (!axisRangeDrag) hideCoordinateGuides();
+        if (mode === '2d' && !axisRangeDrag) canvas.style.cursor = 'default';
     });
     canvas.addEventListener('click', e => {
         const r = canvas.getBoundingClientRect(),

@@ -180,7 +180,7 @@ input:focus-visible {
     align-items: center;
     gap: 8px;
     color: var(--muted);
-    white-space: nowrap
+    white-space: nowrap;
 }
 
 .control label {
@@ -193,7 +193,15 @@ input:focus-visible {
 }
 
 .control input[type=checkbox] {
-    accent-color: var(--accent)
+    accent-color: var(--accent);
+    cursor: pointer
+}
+
+.control label:has(input[type=checkbox]) {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    cursor: pointer
 }
 
 .decay-types {
@@ -204,7 +212,6 @@ input:focus-visible {
     display: flex;
     align-items: center;
     gap: 3px;
-    font-size: 11px
 }
 
 .decay-types input {
@@ -391,23 +398,36 @@ canvas.dragging {
 
 .notice {
     position: absolute;
-    bottom: 14px;
+    top: 14px;
     left: 50%;
-    transform: translateX(-50%);
+    transform: translate(-50%, -10px);
     background: #252d38;
     border: 1px solid #465363;
     border-radius: 8px;
     padding: 8px 12px;
+    box-shadow: 1px 2px 3px #0007;
     color: #e6edf5;
     font-size: 12px;
     max-width: calc(100% - 30px);
     text-align: center;
-    display: none;
+    display: block;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 250ms ease, transform 250ms ease, visibility 0s linear 250ms;
     z-index: 2
 }
 
 .notice.show {
-    display: block
+    opacity: 1;
+    visibility: visible;
+    transform: translateX(-50%);
+    transition-delay: 0s
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .notice {
+        transition: none
+    }
 }
 
 .axis-popover {
@@ -887,10 +907,6 @@ body {
     grid-column: 1/-1;
     font-size: 12px;
     color: var(--muted)
-}
-
-.sidebar-section .decay-types label {
-    font-size: 11px
 }
 
 .sidebar-section .inline-control {
@@ -1381,7 +1397,7 @@ body {
     border: 1px solid var(--line);
     border-radius: 4px;
     padding: 1px 5px;
-    min-width: 27px;
+    min-width: 19px;
     background: transparent;
     color: var(--muted);
     font: inherit;
@@ -1397,4 +1413,143 @@ body {
 .sidebar-section .dev-toggle:focus-visible {
     outline: 2px solid var(--cyan);
     outline-offset: 2px;
+}
+
+
+/* DOM-rendered 2D axis tick labels and interactive range adjustment */
+.axis-label-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    overflow: hidden;
+}
+.axis-hover-zone {
+    position: absolute;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: ns-resize;
+}
+.tempo-hover-zone {
+    cursor: ew-resize;
+}
+.dynamics-hover-zone {
+    cursor: ns-resize;
+}
+.axis-tick-labels {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.axis-tick-label {
+    position: absolute;
+    color: var(--axis);
+    font: 11px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: auto;
+    cursor: ew-resize;
+    touch-action: none;
+    user-select: none;
+}
+.axis-tick-label.tempo-tick {
+    cursor: ew-resize;
+}
+.axis-tick-label.dynamics-tick {
+    cursor: ns-resize;
+}
+.axis-tick-label:active {
+    cursor: grabbing;
+}
+.axis-tick-label.tempo-tick {
+    transform: translateX(-50%);
+}
+.axis-tick-label.dynamics-tick {
+    transform: translate(-100%, -50%);
+}
+.axis-floating-label {
+    position: absolute;
+    inset: 0;
+    display: none;
+    pointer-events: none;
+    z-index: 5;
+}
+.axis-floating-label.visible {
+    display: block;
+}
+.axis-floating-value {
+    position: absolute;
+    display: none;
+    padding: 3px 6px;
+    border-radius: 3px;
+    color: var(--canvas-text);
+    background: var(--panel, var(--surface, #202833));
+    border: 1px solid var(--border, rgba(130,144,161,.55));
+    box-shadow: 0 1px 4px rgba(0,0,0,.28);
+    font: 11px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.axis-floating-value.visible {
+    display: block;
+}
+.axis-floating-value.tempo-value {
+    transform: translate(-50%, -100%);
+}
+.axis-floating-value.dynamics-value {
+    transform: translateY(-50%);
+}
+.axis-label-layer.dragging,
+.axis-label-layer.dragging * {
+    cursor: grabbing !important;
+}
+.axis-label-layer.hidden {
+    display: none;
+}
+
+
+/* Interactive coordinate readouts and crosshair guides */
+
+.axis-crosshair {
+    position: absolute;
+    display: none;
+    pointer-events: none;
+    z-index: 2;
+    border-color: var(--axis);
+    opacity: .85;
+}
+.axis-crosshair.visible {
+    display: block;
+}
+.axis-crosshair.vertical {
+    width: 0;
+    border-left: 1px dashed var(--axis);
+}
+.axis-crosshair.horizontal {
+    height: 0;
+    border-top: 1px dashed var(--axis);
+}
+.axis-coordinate-mark {
+    position: absolute;
+    display: none;
+    z-index: 5;
+    pointer-events: none;
+    padding: 3px 6px;
+    border-radius: 3px;
+    color: var(--canvas-text);
+    background: var(--panel, var(--surface, #202833));
+    border: 1px solid var(--border, rgba(130,144,161,.55));
+    box-shadow: 0 1px 4px rgba(0,0,0,.28);
+    font: 11px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.axis-coordinate-mark.visible {
+    display: block;
+}
+.axis-coordinate-mark.tempo-mark {
+    transform: translate(-50%, 0);
+}
+.axis-coordinate-mark.dynamics-mark {
+    transform: translateY(-50%);
 }

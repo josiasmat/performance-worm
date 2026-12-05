@@ -61,21 +61,21 @@
           <div class="section-heading"><h2>SMOOTHING</h2><button id="smoothingSync" class="section-action" type="button" aria-pressed="false" title="Synchronize tempo and dynamics smoothing">Sync</button></div>
           <div class="control range-control"><div class="range-label-row"><label
               for="smoothTempo">Tempo</label><button id="tempoDeviation" class="dev-toggle" type="button"
-              aria-pressed="false" title="Show tempo smoothing deviation">dev</button></div><input id="smoothTempo"
+              aria-pressed="false" title="Show tempo smoothing deviation">Δ</button></div><input id="smoothTempo"
               type="range" min="0" max="8" step="0.1" value="1.2"><output
               id="smoothTempoVal">1.2 s</output></div>
           <div class="control range-control"><div class="range-label-row"><label
               for="smoothDyn">Dynamics</label><button id="dynamicsDeviation" class="dev-toggle" type="button"
-              aria-pressed="false" title="Show dynamics smoothing deviation">dev</button></div><input id="smoothDyn" type="range"
+              aria-pressed="false" title="Show dynamics smoothing deviation">Δ</button></div><input id="smoothDyn" type="range"
               min="0" max="8" step="0.1" value="1.2"><output
               id="smoothDynVal">1.2 s</output></div>
           <div class="control range-control hybrid-balance-control" id="hybridMixControl">
             <div class="hybrid-balance-labels" aria-hidden="true">
-              <span id="gaussianMixLabel">60% Gaussian</span>
+              <span id="gaussianMixLabel">80% Gaussian</span>
               <span class="hybrid-balance-title">Filter balance</span>
-              <span id="quadraticMixLabel">Quadratic 40%</span>
+              <span id="quadraticMixLabel">Quadratic 20%</span>
             </div>
-            <input id="hybridMix" type="range" min="0" max="100" step="1" value="40"
+            <input id="hybridMix" type="range" min="0" max="100" step="1" value="20"
               aria-label="Filter balance: percentage of Quadratic (Savitzky-Golay) smoothing">
           </div>
         </section>
@@ -98,14 +98,15 @@
                 Saturation</label>
             </span>
           </div>
-          <div class="control inline-control"><label for="pointColor">Data point
+          <div class="control inline-control"><label for="pointColor">Point
               color:</label><input id="pointColor" type="color" value="#e35d52"
               aria-label="Point color"></div>
-          <div class="control inline-control"><input id="dataPointBorders" type="checkbox"
-              aria-label="Show data point borders" checked><label for="dataPointBorders">Data point borders</label></div>
-          <div class="control inline-control"><input id="connectPoints" type="checkbox"
-              aria-label="Connect data points"><label for="connectPoints">Connect
-              points</label></div>
+          <div class="control inline-control">
+            <label><input id="dataPointBorders" type="checkbox"
+              aria-label="Show data point borders" checked>Show borders</label></div>
+          <div class="control inline-control">
+            <label><input id="connectPoints" type="checkbox"
+              aria-label="Connect data points">Show lines</label></div>
         </section>
         <section class="sidebar-section playback-section">
           <h2>PLAYBACK</h2>
@@ -147,6 +148,17 @@
       <section class="stage" id="stage">
         <canvas id="view"
           aria-label="Performance Worm tempo and dynamics visualization"></canvas>
+        <div class="axis-label-layer" id="axisLabelLayer" aria-label="Interactive axis ranges">
+          <div class="axis-hover-zone tempo-hover-zone" data-axis="tempo"></div>
+          <div class="axis-hover-zone dynamics-hover-zone" data-axis="dynamics"></div>
+          <div class="axis-tick-labels" id="axisTickLabels"></div>
+          <div class="axis-crosshair vertical" id="axisCrosshairV"></div>
+          <div class="axis-crosshair horizontal" id="axisCrosshairH"></div>
+          <div class="axis-floating-label" id="axisFloatingLabel" aria-hidden="true">
+            <span class="axis-floating-value tempo-value" id="axisFloatingTempo"></span>
+            <span class="axis-floating-value dynamics-value" id="axisFloatingDynamics"></span>
+          </div>
+        </div>
         <section class="axis-popover" id="tempoPopover"
           aria-label="Tempo axis settings">
           <h3>Tempo range (BPM)</h3>
