@@ -75,7 +75,7 @@
               <span class="hybrid-balance-title">Filter balance</span>
               <span id="quadraticMixLabel">Quadratic 20%</span>
             </div>
-            <input id="hybridMix" type="range" min="0" max="100" step="1" value="20"
+            <input id="hybridMix" type="range" min="0" max="100" step="5" value="20"
               aria-label="Filter balance: percentage of Quadratic (Savitzky-Golay) smoothing">
           </div>
         </section>
@@ -110,11 +110,11 @@
         </section>
         <section class="sidebar-section playback-section">
           <h2>PLAYBACK</h2>
-          <div class="playback-offset-heading">
+          <div class="range-label-row playback-offset-heading">
             <label for="playbackOffset">Audio offset</label>
             <output id="playbackOffsetVal">0 ms</output>
             <button disabled id="playbackOffsetReset" type="button" class="playback-reset"
-              aria-label="Reset playback offset" title="Reset playback offset">Reset</button>
+              aria-label="Reset playback offset" title="Reset playback offset">↶</button>
           </div>
           <input disabled id="playbackOffset" class="playback-offset-slider" type="range"
             min="-3" max="3" step="0.01" value="0">
@@ -128,10 +128,10 @@
               <button id="themeDark" type="button" aria-label="Dark theme"
                 title="Dark theme">☾</button>
             </div>
-            <label class="high-contrast-control" for="highContrast">
-              <input id="highContrast" type="checkbox">
-              <span>High contrast</span>
-            </label>
+            <span class="control inline-control">
+              <label class="high-contrast-control" for="highContrast">
+                <input id="highContrast" type="checkbox">High contrast
+              </label></span>
           </div>
         </section>
       </div>

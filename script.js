@@ -108,7 +108,8 @@
             String(readStore(safeStore('sessionStorage'), 'pw.dynamicsDeviation', 'false') === 'true'));
         playbackOffsetMs = Math.max(-1000, Math.min(1000, Number(readStore(safeStore('localStorage'),
             'pw.playbackOffsetMs', '0')) || 0));
-        $('playbackOffset').value = Math.log10(playbackOffsetMs);
+        $('playbackOffset').value = playbackOffsetMs === 0 ? 0 :
+            Math.sign(playbackOffsetMs) * Math.log10(Math.abs(playbackOffsetMs));
         $('playbackOffsetVal').textContent = `${playbackOffsetMs} ms`;
         $('pointColor').value = readStore(safeStore('localStorage'), 'pw.pointColor', '#e35d52');
         const theme = readStore(safeStore('localStorage'), 'pw.theme', 'dark') === 'light' ? 'light' : 'dark';
@@ -253,9 +254,13 @@
 
     function smoothAt(data, t, key, sigma, quadraticMix) {
         if (sigma <= 0) return interpolate(data, t, key);
+        const mix = Math.max(0, Math.min(1, quadraticMix));
+        if (mix == 0)
+            return gaussianAt(data, t, key, sigma);
+        if (mix == 1)
+            return quadraticAt(data, t, key, sigma * 1.7, 2);
         const gaussian = gaussianAt(data, t, key, sigma);
         const quadratic = quadraticAt(data, t, key, sigma * 1.7, 2);
-        const mix = Math.max(0, Math.min(1, quadraticMix));
         return gaussian * (1 - mix) + quadratic * mix;
     }
 
@@ -1227,6 +1232,37 @@
         }
     });
 
+    // Global keyboard shortcuts: Escape dismisses transient UI; Space controls playback.
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+            const tempoPopover = $('tempoPopover');
+            const dynamicsPopover = $('dynamicsPopover');
+            const hasOpenAxisPopover = tempoPopover.classList.contains('open') ||
+                dynamicsPopover.classList.contains('open');
+
+            if (hasOpenAxisPopover) {
+                tempoPopover.classList.remove('open');
+                dynamicsPopover.classList.remove('open');
+                e.preventDefault();
+            } else {
+                const notice = $('notice');
+                if (notice.classList.contains('show')) {
+                    notice.classList.remove('show');
+                    clearTimeout(noticeTimer);
+                    noticeTimer = null;
+                    e.preventDefault();
+                }
+            }
+            return;
+        }
+
+        // Space is reserved for playback and must never activate a focused button.
+        if (e.code === 'Space' || e.key === ' ') {
+            e.preventDefault();
+            if (!e.repeat && series.length > 0) togglePlay();
+        }
+    }, true);
+
     let smoothingSyncEnabled = readStore(safeStore('localStorage'), 'pw.smoothingSync', 'false') === 'true';
     $('smoothingSync').setAttribute('aria-pressed', String(smoothingSyncEnabled));
     $('smoothingSync').classList.toggle('active', smoothingSyncEnabled);
@@ -1673,6 +1709,8 @@
             status.classList.remove('loading');
             status.classList.add('failed');
             status.textContent = `Audio load failed · ${f.name}`;
+            $('playbackOffset').setAttribute('disabled');
+            $('playbackOffsetReset').setAttribute('disabled');
             message('Unable to load or decode the selected audio file.');
         };
         media.addEventListener('loadedmetadata', () => {

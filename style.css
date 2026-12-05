@@ -1,3 +1,4 @@
+/* 1. Design tokens and themes */
 :root {
     color-scheme: dark;
     --bg: #101216;
@@ -13,7 +14,10 @@
     --grid: rgba(151, 168, 188, .13);
     --axis: #8290a1;
     --canvas-text: #e9eef5;
-    --point-border: #171b21
+    --point-border: #171b21;
+    --button-hover-bg: #293340;
+    --button-hover-border: #718093;
+    --play-hover: #f07166;
 }
 
 :root[data-theme="light"] {
@@ -31,7 +35,10 @@
     --grid: rgba(60, 75, 95, .16);
     --axis: #657181;
     --canvas-text: #27313d;
-    --point-border: #26313d
+    --point-border: #26313d;
+    --button-hover-bg: #dfe5ec;
+    --button-hover-border: #8795a5;
+    --play-hover: #b83d36;
 }
 
 /* High-contrast dark palette */
@@ -52,7 +59,7 @@
     --point-border: #ffffff;
     --button-hover-bg: #303030;
     --button-hover-border: #ffffff;
-    --play-hover: #ff958d
+    --play-hover: #ff958d;
 }
 
 /* High-contrast light palette */
@@ -73,9 +80,10 @@
     --point-border: #000000;
     --button-hover-bg: #dedede;
     --button-hover-border: #000000;
-    --play-hover: #8f0000
+    --play-hover: #8f0000;
 }
 
+/* 2. Reset and global elements */
 * {
     box-sizing: border-box;
     user-select: none;
@@ -110,11 +118,6 @@ button:not([disabled]) {
     cursor: pointer
 }
 
-button:not([disabled]):hover {
-    border-color: #718093;
-    background: #293340
-}
-
 button:focus-visible,
 select:focus-visible,
 input:focus-visible {
@@ -122,25 +125,13 @@ input:focus-visible {
     outline-offset: 2px
 }
 
-.app {
-    height: 100dvh;
-    display: grid;
-    grid-template-rows: auto 1fr auto;
-    min-height: 0
+input[type=range]:not([disabled]) {
+    cursor: pointer
 }
 
-.toolbar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--line);
-    background: var(--panel);
-    flex-wrap: wrap
-}
-
+/* 3. Shared controls and reusable components */
 .brand {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 700;
     letter-spacing: .04em;
     margin-right: 8px;
@@ -157,22 +148,9 @@ input:focus-visible {
     align-items: center
 }
 
-.file-status {
-    font-size: 11px;
-    color: var(--muted);
-    max-width: 145px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap
-}
-
 .file-status.missing {
     color: #e35d52;
     font-weight: 600
-}
-
-.spacer {
-    flex: 1
 }
 
 .control {
@@ -246,11 +224,9 @@ input:focus-visible {
     color: white
 }
 
-.stage {
-    position: relative;
-    min-height: 0;
-    overflow: hidden;
-    background: radial-gradient(ellipse at 50% 45%, var(--stage-a) 0%, var(--stage-b) 68%)
+.mode button.active:hover {
+    background: #35404d;
+    color: white
 }
 
 canvas {
@@ -265,70 +241,6 @@ canvas.dragging {
     cursor: grabbing
 }
 
-.hint {
-    position: absolute;
-    left: 18px;
-    top: 14px;
-    color: #8390a0;
-    font-size: 11px;
-    pointer-events: none
-}
-
-.legend {
-    position: absolute;
-    right: 18px;
-    top: 14px;
-    display: flex;
-    gap: 14px;
-    color: #9aa6b5;
-    font-size: 11px;
-    pointer-events: none
-}
-
-.dot {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-    margin-right: 5px
-}
-
-.footer {
-    padding: 10px 16px 12px;
-    border-top: 1px solid var(--line);
-    background: var(--panel);
-    display: grid;
-    grid-template-columns: auto minmax(120px, 1fr) auto;
-    align-items: center;
-    gap: 14px
-}
-
-.playgroup {
-    display: flex;
-    align-items: center;
-    gap: 8px
-}
-
-.play {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: white;
-    min-width: 76px;
-    font-weight: 650
-}
-
-.play:hover {
-    background: #f07166
-}
-
-.time {
-    font-variant-numeric: tabular-nums;
-    color: #c5ced8;
-    font-size: 12px;
-    min-width: 104px
-}
-
 .scrub {
     width: 100%;
     accent-color: var(--accent)
@@ -340,6 +252,7 @@ canvas.dragging {
     white-space: nowrap
 }
 
+/* 4. Dialogs and notices */
 .modal-backdrop {
     position: fixed;
     inset: 0;
@@ -505,119 +418,20 @@ canvas.dragging {
     opacity: .5
 }
 
-@media(max-width:900px) {
-    .toolbar {
-        gap: 8px;
-        padding: 9px 10px
-    }
-
-    .brand {
-        width: 100%;
-        margin: 0
-    }
-
-    .spacer {
-        display: none
-    }
-
-    .control input[type=range] {
-        width: 78px
-    }
-
-    .file-status {
-        max-width: 90px
-    }
-
-    .footer {
-        padding: 9px 10px;
-        gap: 8px
-    }
-
-    .meta {
-        display: none
-    }
-}
-
-@media(max-width:560px) {
-    .toolbar {
-        align-content: start
-    }
-
-    .control label {
-        font-size: 11px
-    }
-
-    .control input[type=range] {
-        width: 64px
-    }
-
-    .file-status {
-        display: none
-    }
-
-    .upload button {
-        padding: 8px
-    }
-
-    .footer {
-        grid-template-columns: auto 1fr
-    }
-
-    .time {
-        display: none
-    }
-
-    .legend {
-        top: 9px;
-        right: 10px
-    }
-}
-
-/* Toolbar layout: dedicated full-width import row and a separate controls row. */
-.toolbar {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 9px;
-    padding: 10px 16px
-}
-
-.toolbar-row {
-    width: 100%;
+/* Shared upload and playback components */
+.playgroup {
     display: flex;
     align-items: center;
-    gap: 10px;
-    min-width: 0
-}
-
-.controls-row #themeBtn {
-    margin-left: auto
-}
-
-.controls-row .separated {
-    border-left: 1px solid var(--line);
-    padding-left: 12px;
-    margin-left: 2px
-}
-
-.playgroup {
     gap: 14px
 }
 
 .time {
-    padding: 0 8px;
-    text-align: center;
+    font-variant-numeric: tabular-nums;
     color: var(--muted);
-}
-
-.upload-row .brand {
-    flex: 0 0 auto;
-    margin-right: 8px
-}
-
-.upload-row .upload {
-    flex: 1 1 0;
-    min-width: 0
+    font-size: 12px;
+    min-width: 0;
+    padding: 0 8px;
+    text-align: center
 }
 
 .dropzone {
@@ -645,31 +459,15 @@ canvas.dragging {
 }
 
 .file-status {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
     flex: 1 1 auto;
     min-width: 0;
-    max-width: none
-}
-
-.controls-row {
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    padding-left: 2px
-}
-
-.spacer {
-    display: none
-}
-
-:root {
-    --button-hover-bg: #293340;
-    --button-hover-border: #718093;
-    --play-hover: #f07166
-}
-
-:root[data-theme="light"] {
-    --button-hover-bg: #dfe5ec;
-    --button-hover-border: #8795a5;
-    --play-hover: #b83d36
+    max-width: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap
 }
 
 button:not([disabled]):hover {
@@ -681,65 +479,11 @@ button[disabled] {
     color: #777;
 }
 
-.play:hover {
+#playBtn:hover {
     background: var(--play-hover)
 }
 
-@media(max-width:900px) {
-    .toolbar {
-        gap: 8px
-    }
-
-    .toolbar-row {
-        gap: 8px
-    }
-
-    .upload-row .brand {
-        width: auto
-    }
-
-    .controls-row {
-        row-gap: 8px
-    }
-
-    .control input[type=range] {
-        width: 78px
-    }
-
-    .file-status {
-        display: block;
-        max-width: none
-    }
-}
-
-@media(max-width:650px) {
-    .upload-row {
-        flex-wrap: wrap
-    }
-
-    .upload-row .brand {
-        width: 100%
-    }
-
-    .upload-row .upload {
-        flex: 1 1 100%
-    }
-
-    .controls-row {
-        align-items: flex-start
-    }
-
-    .file-status {
-        display: block
-    }
-
-    .toolbar {
-        max-height: 38vh;
-        overflow: auto
-    }
-}
-
-/* Audio import readiness indicator */
+/* 6. Data import states */
 .file-status.loading {
     position: relative;
     padding-right: 19px;
@@ -760,23 +504,13 @@ button[disabled] {
     animation: audio-loading-spin .75s linear infinite
 }
 
-.file-status.failed {
-    color: #e35d52;
-    font-weight: 600
-}
-
 @keyframes audio-loading-spin {
     to {
         transform: rotate(360deg)
     }
 }
 
-
-/* Sidebar-based responsive application layout */
-html,
-body {
-    overflow: hidden
-}
+/* 5. Application shell and sidebar layout */
 
 .app {
     height: 100dvh;
@@ -810,8 +544,9 @@ body {
 }
 
 .sidebar-header .brand {
-    font-size: 14px;
-    margin: 0
+    font-size: 16px;
+    margin: 0;
+    margin-bottom: 4px
 }
 
 .sidebar-collapse,
@@ -924,20 +659,11 @@ body {
     padding: 0 0 0 3px;
     border: 0;
     background: transparent;
+    cursor: pointer
 }
 
 .sidebar-section #connectPoints {
     accent-color: var(--accent)
-}
-
-.sidebar-footer {
-    padding: 12px 14px;
-    border-top: 1px solid var(--line)
-}
-
-.sidebar-footer button {
-    width: 100%;
-    text-align: left
 }
 
 .workspace {
@@ -951,12 +677,22 @@ body {
 }
 
 .stage {
+    position: relative;
     min-width: 0;
     min-height: 0;
-    aspect-ratio: auto
+    overflow: hidden;
+    aspect-ratio: auto;
+    background: radial-gradient(ellipse at 50% 45%, var(--stage-a) 0%, var(--stage-b) 68%)
 }
 
 .footer {
+    padding: 10px 16px 12px;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+    display: grid;
+    grid-template-columns: auto minmax(120px, 1fr) auto;
+    align-items: center;
+    gap: 14px;
     min-width: 0
 }
 
@@ -989,37 +725,12 @@ body {
     display: none
 }
 
-.file-status.loading {
-    position: relative;
-    padding-right: 19px;
-    color: var(--text)
-}
-
-.file-status.loading::after {
-    content: "";
-    position: absolute;
-    right: 2px;
-    top: 50%;
-    width: 11px;
-    height: 11px;
-    margin-top: -7px;
-    border: 2px solid var(--line);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: audio-loading-spin .75s linear infinite
-}
-
 .file-status.failed {
     color: #e35d52;
     font-weight: 600
 }
 
-@keyframes audio-loading-spin {
-    to {
-        transform: rotate(360deg)
-    }
-}
-
+/* 9. Responsive layout */
 @media(max-width:760px) {
 
     .app,
@@ -1104,15 +815,12 @@ body {
     .footer {
         grid-row: 3;
         padding: 9px 10px;
-        gap: 8px
+        gap: 8px;
+        grid-template-columns: auto minmax(0, 1fr)
     }
 
     .footer .meta {
         display: none
-    }
-
-    .footer {
-        grid-template-columns: auto minmax(0, 1fr)
     }
 
     .time {
@@ -1156,7 +864,7 @@ body {
     }
 }
 
-/* Requested control refinements */
+/* 7. Sidebar control layout */
 .sidebar-section .point-size-control input[type=range] {
     grid-column: 1/-1;
     grid-row: 2;
@@ -1169,18 +877,14 @@ body {
 }
 
 .sidebar-collapse {
-    /* display: grid; */
-    /* place-items: center; */
-    /* line-height: 1; */
-    /* font-family: Arial, sans-serif; */
-    /* font-size: 24px; */
-    /* padding: 0; */
     position: relative;
     top: -2px;
-    /* vertical-align: 120%; */
 }
 
 .play {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
     width: 42px;
     height: 42px;
     min-width: 42px;
@@ -1189,11 +893,13 @@ body {
     align-items: center;
     justify-content: center;
     font-size: 18px;
-    line-height: 1
+    line-height: 1;
+    font-weight: 650
 }
 
-/* Tapping-note selector and theme switch in the scrollable sidebar */
+/* Sidebar: selectors and theme controls */
 .sidebar-section .select-control {
+    width: calc(100% - 8px);
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -1244,18 +950,11 @@ body {
     color: #202833
 }
 
-
-/* Base-note selector indentation */
-.sidebar-section .select-control {
-    width: calc(100% - 8px)
-}
-
-
-/* High-contrast theme controls */
+/* Theme controls and status states */
 .theme-controls {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 20px;
     flex-wrap: wrap
 }
 
@@ -1263,30 +962,22 @@ body {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: var(--text);
     font-size: 11px;
-    cursor: pointer;
     white-space: nowrap
 }
 
 .high-contrast-control input {
     accent-color: var(--accent);
-    margin: 0
+    margin: 0 3px 0 0
 }
 
 :root[data-theme="dark"][data-contrast="high"] .file-status.missing,
 :root[data-theme="light"][data-contrast="high"] .file-status.missing,
 :root[data-theme="dark"][data-contrast="high"] .file-status.failed,
-:root[data-theme="light"][data-contrast="high"] .file-status.failed {
-    color: var(--accent)
-}
+:root[data-theme="light"][data-contrast="high"]
 
-
-/* Playback offset control */
+/* Playback controls */
 .playback-offset-heading {
-    display: flex;
-    align-items: center;
-    gap: 8px;
     min-width: 0;
 }
 
@@ -1317,9 +1008,7 @@ body {
     margin: 0;
 }
 
-
-
-/* Smoothing section action */
+/* Smoothing controls */
 .sidebar-section .section-heading {
     display: flex;
     align-items: center;
@@ -1341,7 +1030,6 @@ body {
     border-color: var(--accent);
     color: #fff;
 }
-
 
 /* Hybrid smoothing balance */
 .sidebar-section .hybrid-balance-control {
@@ -1381,7 +1069,6 @@ body {
     accent-color: var(--accent);
 }
 
-
 /* Per-axis smoothing deviation switches */
 .sidebar-section .range-label-row {
     display: flex;
@@ -1415,8 +1102,7 @@ body {
     outline-offset: 2px;
 }
 
-
-/* DOM-rendered 2D axis tick labels and interactive range adjustment */
+/* 8. Visualization overlays and interactive axes */
 .axis-label-layer {
     position: absolute;
     inset: 0;
@@ -1454,19 +1140,16 @@ body {
 }
 .axis-tick-label.tempo-tick {
     cursor: ew-resize;
+    transform: translateX(-50%);
 }
 .axis-tick-label.dynamics-tick {
     cursor: ns-resize;
+    transform: translate(-100%, -50%);
 }
 .axis-tick-label:active {
     cursor: grabbing;
 }
-.axis-tick-label.tempo-tick {
-    transform: translateX(-50%);
-}
-.axis-tick-label.dynamics-tick {
-    transform: translate(-100%, -50%);
-}
+
 .axis-floating-label {
     position: absolute;
     inset: 0;
@@ -1507,8 +1190,7 @@ body {
     display: none;
 }
 
-
-/* Interactive coordinate readouts and crosshair guides */
+/* Visualization: crosshair guides */
 
 .axis-crosshair {
     position: absolute;
@@ -1528,28 +1210,4 @@ body {
 .axis-crosshair.horizontal {
     height: 0;
     border-top: 1px dashed var(--axis);
-}
-.axis-coordinate-mark {
-    position: absolute;
-    display: none;
-    z-index: 5;
-    pointer-events: none;
-    padding: 3px 6px;
-    border-radius: 3px;
-    color: var(--canvas-text);
-    background: var(--panel, var(--surface, #202833));
-    border: 1px solid var(--border, rgba(130,144,161,.55));
-    box-shadow: 0 1px 4px rgba(0,0,0,.28);
-    font: 11px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-}
-.axis-coordinate-mark.visible {
-    display: block;
-}
-.axis-coordinate-mark.tempo-mark {
-    transform: translate(-50%, 0);
-}
-.axis-coordinate-mark.dynamics-mark {
-    transform: translateY(-50%);
 }
