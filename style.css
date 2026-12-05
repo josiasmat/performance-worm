@@ -633,6 +633,14 @@ button[disabled] {
     grid-row: 1
 }
 
+.sidebar-section .control-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted)
+}
+
 .sidebar-section .decay-types {
     display: flex;
     gap: 8px
@@ -654,9 +662,10 @@ button[disabled] {
 }
 
 .sidebar-section #pointColor {
-    width: 34px;
-    height: 28px;
-    padding: 0 0 0 3px;
+    width: 20px;
+    height: 15px;
+    padding: 0;
+    margin: 1px 1px 1px 4px;
     border: 0;
     background: transparent;
     cursor: pointer
@@ -1357,4 +1366,44 @@ button[disabled] {
 .export-image-button:disabled {
     opacity: .45;
     cursor: not-allowed;
+}
+
+
+/* Compact three-way exponential decay switch */
+.sidebar-section .decay-level-control {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: normal;
+}
+.sidebar-section .decay-level-control .control-label {
+    color: var(--muted);
+    font-size: 12px;
+}
+.decay-level-switch {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    gap: 1px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg);
+}
+.decay-level-switch button {
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    padding: 3px 7px;
+    font-size: 10px;
+    line-height: 1.2;
+}
+.decay-level-switch button.active,
+.decay-level-switch button.active:hover {
+    background: var(--accent);
+    color: #fff;
+}
+.decay-level-switch button:focus-visible {
+    outline: 2px solid var(--cyan);
+    outline-offset: 1px;
 }

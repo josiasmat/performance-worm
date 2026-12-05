@@ -86,6 +86,22 @@
         if (persist) writeStore(safeStore('localStorage'), 'pw.highContrast', enabled);
     }
 
+    function getDecayBase() {
+        return ({
+            strong: 0.05,
+            medium: 0.2,
+            weak: 0.4
+        })[$('decayLevel').value] || 0.05;
+    }
+
+    function updateDecayLevelSwitch() {
+        document.querySelectorAll('[data-decay-level]').forEach(button => {
+            const active = button.dataset.decayLevel === $('decayLevel').value;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+    }
+
     function restorePreferences() {
         $('smoothTempo').value = readStore(safeStore('sessionStorage'), 'pw.smoothTempo', '1.2');
         $('smoothDyn').value = readStore(safeStore('sessionStorage'), 'pw.smoothDyn', '1.2');
@@ -101,7 +117,13 @@
         $('decayOpacity').checked = readStore(safeStore('localStorage'), 'pw.decayOpacity', 'true') === 'true';
         $('decaySaturation').checked = readStore(safeStore('localStorage'), 'pw.decaySaturation', 'false') ===
             'true';
+        $('decayLevel').value = ['strong', 'medium', 'weak'].includes(
+            readStore(safeStore('localStorage'), 'pw.decayLevel', 'strong'))
+            ? readStore(safeStore('localStorage'), 'pw.decayLevel', 'strong') : 'strong';
+        updateDecayLevelSwitch();
         $('dataPointBorders').checked = readStore(safeStore('localStorage'), 'pw.dataPointBorders', 'true') ===
+            'true';
+        $('connectPoints').checked = readStore(safeStore('localStorage'), 'pw.connectPoints', 'false') ===
             'true';
         $('tempoDeviation').setAttribute('aria-pressed',
             String(readStore(safeStore('sessionStorage'), 'pw.tempoDeviation', 'false') === 'true'));
@@ -791,29 +813,32 @@
         const sx = x => pad.l + (x - b.xmin) / (b.xmax - b.xmin) * pw,
             sy = y => pad.t + ph - (y - b.ymin) / (b.ymax - b.ymin) * ph;
         const end = upperBoundTime(playhead),
-            decay = duration > 0 ? Math.max(0, Math.min(1, playhead / duration)) : 0;
+            decay = duration > 0 ? Math.max(0, Math.min(1, playhead / duration)) : 0,
+            decayBase = getDecayBase();
         if ($('connectPoints').checked && end > 1) {
+            // Clip connections to the plot area. Clamping each endpoint independently
+            // can create artificial horizontal/vertical segments along the axes.
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(pad.l, pad.t, pw, ph);
+            ctx.clip();
             ctx.strokeStyle = document.documentElement.dataset.theme === 'dark' ? pointColor(100, 1) : COLORS
                 .pointBorder;
             ctx.lineWidth = 1;
             for (let i = 1; i < end; i++) {
                 const p0 = series[i - 1],
                     p1 = series[i],
-                    age0 = series.length <= 1 ? 0 : (series.length - i) / (series.length - 1),
-                    age1 = series.length <= 1 ? 0 : (series.length - 1 - i) / (series.length - 1),
-                    opacity = $('decayOpacity').checked ? ((.18 + .82 * (1 - age0 * decay)) + (.18 + .78 * (1 -
-                        age1 * decay))) / 2 : 1,
-                    x0 = Math.max(pad.l, Math.min(pad.l + pw, sx(p0.bpm))),
-                    y0 = Math.max(pad.t, Math.min(pad.t + ph, sy(p0.db))),
-                    x1 = Math.max(pad.l, Math.min(pad.l + pw, sx(p1.bpm))),
-                    y1 = Math.max(pad.t, Math.min(pad.t + ph, sy(p1.db)));
+                    age0 = (end - i) / (end - 1),
+                    age1 = (end - 1 - i) / (end - 1),
+                    opacity = $('decayOpacity').checked ? ((.1 + .9 * Math.pow(decayBase, age0 * decay)) + (.1 + .9 * Math.pow(decayBase,
+                        age1 * decay))) / 2 : 1;
                 ctx.globalAlpha = opacity;
                 ctx.beginPath();
-                ctx.moveTo(x0, y0);
-                ctx.lineTo(x1, y1);
-                ctx.stroke()
+                ctx.moveTo(sx(p0.bpm), sy(p0.db));
+                ctx.lineTo(sx(p1.bpm), sy(p1.db));
+                ctx.stroke();
             }
-            ctx.globalAlpha = 1
+            ctx.restore();
         }
         const showTempoDeviation = $('tempoDeviation').getAttribute('aria-pressed') === 'true',
             showDynamicsDeviation = $('dynamicsDeviation').getAttribute('aria-pressed') === 'true';
@@ -829,8 +854,8 @@
                     x1 = Math.max(pad.l, Math.min(pad.l + pw, sx(showTempoDeviation ? p.rawBpm : p.bpm))),
                     y1 = Math.max(pad.t, Math.min(pad.t + ph, sy(showDynamicsDeviation ? p.rawDb : p.db)));
                 if (Math.hypot(x1 - x0, y1 - y0) < .5) continue;
-                const age = series.length <= 1 ? 0 : (series.length - 1 - i) / (series.length - 1),
-                    pointAlpha = $('decayOpacity').checked ? .18 + .82 * (1 - age * decay) : 1;
+                const age = end <= 1 ? 0 : (end - 1 - i) / (end - 1),
+                    pointAlpha = $('decayOpacity').checked ? .1 + .9 * Math.pow(decayBase, age * decay) : 1;
                 ctx.globalAlpha = .72 * pointAlpha;
                 ctx.beginPath();
                 ctx.moveTo(x0, y0);
@@ -841,11 +866,12 @@
         }
         for (let i = 0; i < end; i++) {
             const p = series[i],
-                age = series.length <= 1 ? 0 : (series.length - 1 - i) / (series.length - 1);
+                age = end <= 1 ? 0 : (end - 1 - i) / (end - 1);
             const pointSize = +$('pointSize').value,
-                radius = $('decaySize').checked ? 2 + (pointSize - 2) * (1 - age * decay) : pointSize,
-                alpha = $('decayOpacity').checked ? .18 + .82 * (1 - age * decay) : 1,
-                sat = $('decaySaturation').checked ? Math.max(0, 100 * (1 - age * decay)) : 100;
+                decayFactor = Math.pow(decayBase, age * decay),
+                radius = $('decaySize').checked ? 2 + (pointSize - 2) * decayFactor : pointSize,
+                alpha = $('decayOpacity').checked ? .1 + .9 * decayFactor : 1,
+                sat = $('decaySaturation').checked ? 100 * decayFactor : 100;
             ctx.beginPath();
             ctx.fillStyle = pointColor(sat, alpha);
             ctx.arc(Math.max(pad.l, Math.min(pad.l + pw, sx(p.bpm))), Math.max(pad.t, Math.min(pad.t + ph, sy(p
@@ -906,6 +932,7 @@
         const b = bounds(),
             end = upperBoundTime(playhead),
             decay = duration > 0 ? Math.max(0, Math.min(1, playhead / duration)) : 0,
+            decayBase = getDecayBase(),
             cy = Math.cos(yaw),
             sy = Math.sin(yaw),
             cp = Math.cos(pitch),
@@ -1004,6 +1031,7 @@
         }, 'TIME');
         const n = end;
         if ($('connectPoints').checked && n > 1) {
+            ctx.save();
             ctx.strokeStyle = document.documentElement.dataset.theme === 'dark' ? pointColor(100, 1) : COLORS
                 .pointBorder;
             ctx.lineWidth = 1;
@@ -1017,9 +1045,9 @@
                     }),
                     q0 = project(coord(p0)),
                     q1 = project(coord(p1)),
-                    age0 = series.length <= 1 ? 0 : (series.length - i) / (series.length - 1),
-                    age1 = series.length <= 1 ? 0 : (series.length - 1 - i) / (series.length - 1),
-                    opacity = $('decayOpacity').checked ? ((.18 + .82 * (1 - age0 * decay)) + (.18 + .78 * (1 -
+                    age0 = end <= 1 ? 0 : (end - i) / (end - 1),
+                    age1 = end <= 1 ? 0 : (end - 1 - i) / (end - 1),
+                    opacity = $('decayOpacity').checked ? ((.1 + .9 * Math.pow(decayBase, age0 * decay)) + (.1 + .9 * Math.pow(decayBase,
                         age1 * decay))) / 2 : 1;
                 ctx.globalAlpha = opacity;
                 ctx.beginPath();
@@ -1027,7 +1055,7 @@
                 ctx.lineTo(q1.x, q1.y);
                 ctx.stroke()
             }
-            ctx.globalAlpha = 1
+            ctx.restore();
         }
         const showTempoDeviation = $('tempoDeviation').getAttribute('aria-pressed') === 'true',
             showDynamicsDeviation = $('dynamicsDeviation').getAttribute('aria-pressed') === 'true';
@@ -1051,8 +1079,8 @@
                         z: (duration / 2 - p.t) / (duration || 1)
                     });
                 if (Math.hypot(deviationEnd.x - smoothed.x, deviationEnd.y - smoothed.y) < .5) continue;
-                const age = series.length <= 1 ? 0 : (series.length - 1 - i) / (series.length - 1),
-                    pointAlpha = $('decayOpacity').checked ? .18 + .82 * (1 - age * decay) : 1;
+                const age = n <= 1 ? 0 : (n - 1 - i) / (n - 1),
+                    pointAlpha = $('decayOpacity').checked ? .1 + .9 * Math.pow(decayBase, age * decay) : 1;
                 ctx.globalAlpha = .72 * pointAlpha;
                 ctx.beginPath();
                 ctx.moveTo(smoothed.x, smoothed.y);
@@ -1071,11 +1099,12 @@
                     y,
                     z
                 }),
-                age = series.length <= 1 ? 0 : (series.length - 1 - i) / (series.length - 1);
+                age = n <= 1 ? 0 : (n - 1 - i) / (n - 1);
             const pointSize = +$('pointSize').value,
-                r = ($('decaySize').checked ? 2 + (pointSize - 2) * (1 - age * decay) : pointSize) * q.scale,
-                alpha = $('decayOpacity').checked ? .18 + .82 * (1 - age * decay) : .88,
-                sat = $('decaySaturation').checked ? Math.max(0, 100 * (1 - age * decay)) : 100;
+                decayFactor = Math.pow(decayBase, age * decay),
+                r = ($('decaySize').checked ? 2 + (pointSize - 2) * decayFactor : pointSize) * q.scale,
+                alpha = $('decayOpacity').checked ? .1 + .9 * decayFactor : .88,
+                sat = $('decaySaturation').checked ? 100 * decayFactor : 100;
             ctx.beginPath();
             ctx.fillStyle = pointColor(sat, alpha);
             ctx.arc(q.x, q.y, Math.max(1, r), 0, Math.PI * 2);
@@ -1576,6 +1605,14 @@
         writeStore(safeStore('localStorage'), 'pw.' + id, $(id).checked);
         draw()
     });
+    document.querySelectorAll('[data-decay-level]').forEach(button => {
+        button.addEventListener('click', () => {
+            $('decayLevel').value = button.dataset.decayLevel;
+            updateDecayLevelSwitch();
+            writeStore(safeStore('localStorage'), 'pw.decayLevel', $('decayLevel').value);
+            draw();
+        });
+    });
     $('pointColor').addEventListener('input', () => {
         writeStore(safeStore('localStorage'), 'pw.pointColor', $('pointColor').value);
         draw()
@@ -1630,7 +1667,10 @@
         writeStore(safeStore('localStorage'), 'pw.playbackOffsetMs', 0);
         applyPlaybackOffset(previousOffsetMs);
     });
-    $('connectPoints').addEventListener('change', draw);
+    $('connectPoints').addEventListener('change', () => {
+        writeStore(safeStore('localStorage'), 'pw.connectPoints', $('connectPoints').checked);
+        draw();
+    });
     function bindDeviationToggle(id, storageKey) {
         const button = $(id);
         button.addEventListener('click', () => {

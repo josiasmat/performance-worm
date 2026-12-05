@@ -85,6 +85,18 @@
               for="pointSize">Data point size</label><input id="pointSize"
               type="range" min="5.0" max="30.0" step="0.2" value="10.0"><output
               id="pointSizeVal">5.0</output></div>
+          <div class="control-row">
+            <span class="control-label">Plot:</span>
+            <div class="control inline-control">
+              <label><input id="dataPointBorders" type="checkbox"
+                aria-label="Show data point borders" checked>Borders</label></div>
+            <div class="control inline-control">
+              <label><input id="connectPoints" type="checkbox"
+                aria-label="Connect data points">Lines</label></div>
+            <div class="control inline-control"><label for="pointColor">Color:
+                </label><input id="pointColor" type="color" value="#e35d52"
+                aria-label="Point color"></div>
+          </div>
           <div class="control decay-types" aria-label="Decay types">
             <span class="control-label">Decay:</span>
             <span class="control decay-types">
@@ -98,15 +110,15 @@
                 Saturation</label>
             </span>
           </div>
-          <div class="control inline-control"><label for="pointColor">Point
-              color:</label><input id="pointColor" type="color" value="#e35d52"
-              aria-label="Point color"></div>
-          <div class="control inline-control">
-            <label><input id="dataPointBorders" type="checkbox"
-              aria-label="Show data point borders" checked>Show borders</label></div>
-          <div class="control inline-control">
-            <label><input id="connectPoints" type="checkbox"
-              aria-label="Connect data points">Show lines</label></div>
+          <div class="control decay-level-control">
+            <span class="control-label">Decay level:</span>
+            <div class="decay-level-switch" role="group" aria-label="Decay level">
+              <button type="button" data-decay-level="strong" aria-pressed="true">Strong</button>
+              <button type="button" data-decay-level="medium" aria-pressed="false">Medium</button>
+              <button type="button" data-decay-level="weak" aria-pressed="false">Weak</button>
+            </div>
+            <input id="decayLevel" type="hidden" value="strong">
+          </div>
         </section>
         <section class="sidebar-section playback-section">
           <h2>PLAYBACK</h2>
