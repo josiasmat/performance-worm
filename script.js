@@ -971,8 +971,10 @@
             for (let i = 1; i < end; i++) {
                 const p0 = series[i - 1],
                     p1 = series[i],
-                    opacity = config.decayOpacity ? (getPointAlpha(getDecayFactor(i - 1, end, decay, config), config) +
-                        getPointAlpha(getDecayFactor(i, end, decay, config), config)) / 2 : 1;
+                    opacity = config.decayOpacity 
+                        ? (getPointAlpha(getDecayFactor(i - 1, end, decay, config), config) +
+                           getPointAlpha(getDecayFactor(i, end, decay, config), config)) * 0.75 
+                        : 1;
                 ctx.globalAlpha = opacity;
                 ctx.beginPath();
                 ctx.moveTo(sx(p0.bpm), sy(p0.db));
@@ -1007,19 +1009,21 @@
         for (let i = 0; i < end; i++) {
             const p = series[i];
             const factor = getDecayFactor(i, end, decay, config);
-            ctx.globalAlpha = getPointAlpha(factor, config);
+            const pointAlpha = getPointAlpha(factor, config);
+            ctx.globalAlpha = pointAlpha;
             ctx.beginPath();
             ctx.fillStyle = getPointColor(factor, config, pointStyleBase);
             ctx.arc(Math.max(pad.l, Math.min(pad.l + pw, sx(p.bpm))), Math.max(pad.t, Math.min(pad.t + ph, sy(p
                 .db))), getPointRadius(factor, config), 0, Math.PI * 2);
             ctx.fill();
-            ctx.globalAlpha = 1;
             if (config.dataPointBorders && i < end - 1) {
+                ctx.globalAlpha = Math.min(pointAlpha*4, 1.0);
                 ctx.strokeStyle = COLORS.pointBorder;
                 ctx.lineWidth = .5;
-                ctx.stroke()
+                ctx.stroke();
             }
         }
+        ctx.globalAlpha = 1;
         if (end) {
             const p = series[end - 1];
             ctx.beginPath();
@@ -1246,17 +1250,18 @@
         for (let i = 0; i < n; i++) {
             const factor = getDecayFactor(i, n, decay, config);
             const r = getPointRadius(factor, config) * projectedScale[i];
-            ctx.globalAlpha = getPointAlpha(factor, config, true);
+            const pointAlpha = getPointAlpha(factor, config, true);
+            ctx.globalAlpha = pointAlpha;
             ctx.beginPath();
             ctx.fillStyle = getPointColor(factor, config, pointStyleBase);
             ctx.arc(projectedX[i], projectedY[i], Math.max(1, r), 0, Math.PI * 2);
             ctx.fill();
-            ctx.globalAlpha = 1;
             if (config.dataPointBorders && i < n - 1) {
                 ctx.strokeStyle = COLORS.pointBorder;
                 ctx.lineWidth = .5;
-                ctx.stroke()
+                ctx.stroke();
             }
+            ctx.globalAlpha = 1;
         }
         if (end) {
             const markerIndex = end - 1;
