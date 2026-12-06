@@ -36,8 +36,13 @@
         axisHover = null,
         axisRangeDrag = null;
     let exportRendering = false;
+    let pointStyleCache = { key: '', color: null };
+    let projectionCache = { capacity: 0, x: null, y: null, scale: null };
+    let rebuildRafId = 0, pendingRebuildReset = false;
     const axisLabelLayer = $('axisLabelLayer'),
         axisTickLabels = $('axisTickLabels'),
+        tempoHoverZone = axisLabelLayer.querySelector('.tempo-hover-zone'),
+        dynamicsHoverZone = axisLabelLayer.querySelector('.dynamics-hover-zone'),
         axisFloatingLabel = $('axisFloatingLabel'),
         axisFloatingTempo = $('axisFloatingTempo'),
         axisFloatingDynamics = $('axisFloatingDynamics'),
@@ -207,84 +212,113 @@
         return vals
     }
 
-    // Smoothing windows are expressed in seconds, not sample counts. This keeps
-    // the controls meaningful when observations are irregularly spaced.
-    function windowSlice(data, t, radius) {
-        const lo = lowerBound(data, t - radius);
-        const hi = upperBound(data, t + radius);
-        return data.slice(lo, hi);
-    }
-
-    function solvePolynomialAtCenter(samples, key, order) {
-        // Least-squares polynomial fit in normalized time coordinates.
-        // The requested output is the fitted value at x=0 (the intercept).
-        const n = order + 1;
-        const matrix = Array.from({ length: n }, () => Array(n + 1).fill(0));
-        for (const p of samples) {
-            const powers = Array(2 * order + 1).fill(1);
-            for (let k = 1; k < powers.length; k++) powers[k] = powers[k - 1] * p.x;
-            for (let row = 0; row < n; row++) {
-                for (let col = 0; col < n; col++) {
-                    matrix[row][col] += p.w * powers[row + col];
-                }
-                matrix[row][n] += p.w * p[key] * powers[row];
-            }
+    // Compute a complete smoothed series with monotonic window cursors. The
+    // source timestamps are ordered, so each cursor advances at most data.length
+    // times over the entire pass. No per-point slices or sample objects are made.
+    function smoothValues(data, key, sigma, quadraticMix) {
+        const count = data.length;
+        const values = new Float64Array(count);
+        if (sigma <= 0) {
+            for (let i = 0; i < count; i++) values[i] = data[i][key];
+            return values;
         }
 
-        // Gaussian elimination with partial pivoting.
-        for (let col = 0; col < n; col++) {
-            let pivot = col;
-            for (let row = col + 1; row < n; row++) {
-                if (Math.abs(matrix[row][col]) > Math.abs(matrix[pivot][col])) pivot = row;
-            }
-            if (Math.abs(matrix[pivot][col]) < 1e-11) return null;
-            [matrix[col], matrix[pivot]] = [matrix[pivot], matrix[col]];
-            const divisor = matrix[col][col];
-            for (let j = col; j <= n; j++) matrix[col][j] /= divisor;
-            for (let row = 0; row < n; row++) {
-                if (row === col) continue;
-                const factor = matrix[row][col];
-                for (let j = col; j <= n; j++) matrix[row][j] -= factor * matrix[col][j];
-            }
-        }
-        return matrix[0][n];
-    }
-
-    function gaussianAt(data, t, key, sigma) {
-        if (sigma <= 0) return interpolate(data, t, key);
-        const points = windowSlice(data, t, 3 * sigma);
-        let sum = 0, wSum = 0;
-        for (const p of points) {
-            const d = (p.t - t) / sigma;
-            const w = Math.exp(-0.5 * d * d);
-            sum += p[key] * w;
-            wSum += w;
-        }
-        return wSum ? sum / wSum : interpolate(data, t, key);
-    }
-
-    function quadraticAt(data, t, key, sigma, order) {
-        const radius = 2 * sigma;
-        const points = windowSlice(data, t, radius);
-        if (points.length < order + 1) return gaussianAt(data, t, key, sigma);
-        const samples = points.map(p => ({
-            ...p,
-            x: (p.t - t) / radius,
-            w: 1
-        }));
-        return solvePolynomialAtCenter(samples, key, order) ?? gaussianAt(data, t, key, sigma);
-    }
-
-    function smoothAt(data, t, key, sigma, quadraticMix) {
-        if (sigma <= 0) return interpolate(data, t, key);
         const mix = Math.max(0, Math.min(1, quadraticMix));
-        if (mix == 0)
-            return gaussianAt(data, t, key, sigma);
-        if (mix == 1)
-            return quadraticAt(data, t, key, sigma * 1.7, 2);
-        const gaussian = gaussianAt(data, t, key, sigma);
-        const quadratic = quadraticAt(data, t, key, sigma * 1.7, 2);
-        return gaussian * (1 - mix) + quadratic * mix;
+        const useGaussian = mix < 1;
+        const useQuadratic = mix > 0;
+        const gaussianRadius = 3 * sigma;
+        const quadraticSigma = sigma * 1.7;
+        const quadraticRadius = 2 * quadraticSigma;
+        const fallbackRadius = 3 * quadraticSigma;
+        let gLo = 0, gHi = 0, qLo = 0, qHi = 0, fLo = 0, fHi = 0;
+        const matrix = new Float64Array(12);
+
+        function gaussianAtIndex(t, lo, hi, filterSigma) {
+            let sum = 0, weightSum = 0;
+            for (let j = lo; j < hi; j++) {
+                const point = data[j];
+                const d = (point.t - t) / filterSigma;
+                const weight = Math.exp(-0.5 * d * d);
+                sum += point[key] * weight;
+                weightSum += weight;
+            }
+            return weightSum ? sum / weightSum : data[0][key];
+        }
+
+        for (let i = 0; i < count; i++) {
+            const t = data[i].t;
+            if (useGaussian) {
+                const left = t - gaussianRadius, right = t + gaussianRadius;
+                while (gLo < count && data[gLo].t < left) gLo++;
+                if (gHi < gLo) gHi = gLo;
+                while (gHi < count && data[gHi].t <= right) gHi++;
+            }
+            if (useQuadratic) {
+                const left = t - quadraticRadius, right = t + quadraticRadius;
+                while (qLo < count && data[qLo].t < left) qLo++;
+                if (qHi < qLo) qHi = qLo;
+                while (qHi < count && data[qHi].t <= right) qHi++;
+                const leftFallback = t - fallbackRadius, rightFallback = t + fallbackRadius;
+                while (fLo < count && data[fLo].t < leftFallback) fLo++;
+                if (fHi < fLo) fHi = fLo;
+                while (fHi < count && data[fHi].t <= rightFallback) fHi++;
+            }
+
+            let gaussian = 0;
+            if (useGaussian) gaussian = gaussianAtIndex(t, gLo, gHi, sigma);
+            if (!useQuadratic) {
+                values[i] = gaussian;
+                continue;
+            }
+
+            let quadratic = NaN;
+            if (qHi - qLo >= 3) {
+                // Weighted quadratic least-squares fit, accumulated directly
+                // from the source points (x normalized to [-1, 1]).
+                let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
+                let y0 = 0, y1 = 0, y2 = 0;
+                for (let j = qLo; j < qHi; j++) {
+                    const point = data[j];
+                    const x = (point.t - t) / quadraticRadius;
+                    const x2 = x * x, x3 = x2 * x, x4 = x2 * x2;
+                    const y = point[key];
+                    s0 += 1; s1 += x; s2 += x2; s3 += x3; s4 += x4;
+                    y0 += y; y1 += y * x; y2 += y * x2;
+                }
+                matrix[0] = s0; matrix[1] = s1; matrix[2] = s2; matrix[3] = y0;
+                matrix[4] = s1; matrix[5] = s2; matrix[6] = s3; matrix[7] = y1;
+                matrix[8] = s2; matrix[9] = s3; matrix[10] = s4; matrix[11] = y2;
+
+                // Same partial-pivot Gaussian elimination as the reference
+                // implementation, using one reusable fixed-size buffer.
+                let valid = true;
+                for (let col = 0; col < 3; col++) {
+                    let pivot = col;
+                    for (let row = col + 1; row < 3; row++)
+                        if (Math.abs(matrix[row * 4 + col]) > Math.abs(matrix[pivot * 4 + col])) pivot = row;
+                    if (Math.abs(matrix[pivot * 4 + col]) < 1e-11) { valid = false; break; }
+                    if (pivot !== col) {
+                        const a = col * 4, b = pivot * 4;
+                        for (let j = 0; j < 4; j++) {
+                            const temp = matrix[a + j]; matrix[a + j] = matrix[b + j]; matrix[b + j] = temp;
+                        }
+                    }
+                    const rowOffset = col * 4;
+                    const divisor = matrix[rowOffset + col];
+                    for (let j = col; j < 4; j++) matrix[rowOffset + j] /= divisor;
+                    for (let row = 0; row < 3; row++) {
+                        if (row === col) continue;
+                        const offset = row * 4;
+                        const factor = matrix[offset + col];
+                        for (let j = col; j < 4; j++) matrix[offset + j] -= factor * matrix[rowOffset + j];
+                    }
+                }
+                if (valid) quadratic = matrix[3];
+            }
+            if (!Number.isFinite(quadratic)) quadratic = gaussianAtIndex(t, fLo, fHi, quadraticSigma);
+            values[i] = mix >= 1 ? quadratic : gaussian * (1 - mix) + quadratic * mix;
+        }
+        return values;
     }
 
     function interpolate(data, t, key) {
@@ -306,22 +340,28 @@
     // Sample the dense loudness curve around each timing instant. The window extends
     // halfway to the neighboring timing events, as in Langner & Goebl (2003).
     function alignDynamics() {
-        return timing.map((p, i) => {
-            const left = i ? ((timing[i - 1].t + p.t) / 2) : (p.t - (timing[1].t - p.t) / 2);
-            const right = i < timing.length - 1 ? ((p.t + timing[i + 1].t) / 2) : (p.t + (p.t - timing[i -
-                1].t) / 2);
+        const result = new Array(timing.length);
+        let lo = 0, hi = 0;
+        const last = dynamics.length - 1;
+        for (let i = 0; i < timing.length; i++) {
+            const p = timing[i];
+            const left = i ? ((timing[i - 1].t + p.t) / 2) :
+                (p.t - (timing[1].t - p.t) / 2);
+            const right = i < timing.length - 1 ? ((p.t + timing[i + 1].t) / 2) :
+                (p.t + (p.t - timing[i - 1].t) / 2);
+            // Timing and dynamics are chronological. Advance the inclusive
+            // [left, right] window boundaries instead of binary-searching twice
+            // for every timing observation.
+            while (lo < dynamics.length && dynamics[lo].t < left) lo++;
+            if (hi < lo) hi = lo;
+            while (hi < dynamics.length && dynamics[hi].t <= right) hi++;
             let max = -Infinity;
-            let lo = lowerBound(dynamics, left),
-                hi = upperBound(dynamics, right);
             for (let j = lo; j < hi; j++)
                 if (dynamics[j].v > max) max = dynamics[j].v;
             if (!Number.isFinite(max)) max = interpolate(dynamics, p.t, 'v');
-            return {
-                t: p.t,
-                bpm: p.bpm,
-                db: max
-            }
-        })
+            result[i] = { t: p.t, bpm: p.bpm, db: max };
+        }
+        return result;
     }
 
     function lowerBound(a, t) {
@@ -372,12 +412,14 @@
         const st = +$('smoothTempo').value,
             sd = +$('smoothDyn').value,
             hybridMix = Number($('hybridMix').value) / 100;
-        series = raw.map(p => ({
+        const smoothedTempo = smoothValues(raw, 'bpm', st, hybridMix);
+        const smoothedDynamics = smoothValues(raw, 'db', sd, hybridMix);
+        series = raw.map((p, i) => ({
             t: p.t,
             rawBpm: p.bpm,
             rawDb: p.db,
-            bpm: smoothAt(raw, p.t, 'bpm', st, hybridMix),
-            db: smoothAt(raw, p.t, 'db', sd, hybridMix)
+            bpm: smoothedTempo[i],
+            db: smoothedDynamics[i]
         }));
         plotBounds = calculateBounds();
         updateDuration();
@@ -525,7 +567,8 @@
         COLORS.muted = css.getPropertyValue('--axis').trim();
         COLORS.text = css.getPropertyValue('--canvas-text').trim();
         COLORS.pointBorder = css.getPropertyValue('--point-border').trim();
-        COLORS.accent = $('pointColor').value;
+        const renderConfig = readRenderConfig();
+        COLORS.accent = renderConfig.accentColor;
         const w = renderWidth,
             h = renderHeight;
         ctx.clearRect(0, 0, w, h);
@@ -540,17 +583,16 @@
             ctx.fillText('Load timing and dynamics CSV files to visualize a performance', w / 2, h / 2 - 8);
             return
         }
-        if (mode === '2d') draw2d(w, h, exportMode);
+        if (mode === '2d') draw2d(w, h, exportMode, renderConfig);
         else {
             axisLabelLayer.classList.add('hidden');
             hideFloatingAxisLabel();
             hideCoordinateGuides();
-            draw3d(w, h);
+            draw3d(w, h, renderConfig);
         }
     }
 
-    function pointColor(saturation, alpha) {
-        const hex = $('pointColor').value;
+    function pointColor(saturation, alpha, hex) {
         const r = parseInt(hex.slice(1, 3), 16) / 255,
             g = parseInt(hex.slice(3, 5), 16) / 255,
             b = parseInt(hex.slice(5, 7), 16) / 255;
@@ -595,6 +637,108 @@
         return `rgba(${Math.round(rr*255)},${Math.round(gg*255)},${Math.round(bb*255)},${alpha})`
     }
 
+    function readRenderConfig() {
+        const pointColorHex = $('pointColor').value;
+        return {
+            pointColorHex,
+            pointSize: Number($('pointSize').value),
+            connectPoints: $('connectPoints').checked,
+            decaySize: $('decaySize').checked,
+            decayOpacity: $('decayOpacity').checked,
+            decaySaturation: $('decaySaturation').checked,
+            decayBase: getDecayBase(),
+            dataPointBorders: $('dataPointBorders').checked,
+            tempoDeviation: $('tempoDeviation').getAttribute('aria-pressed') === 'true',
+            dynamicsDeviation: $('dynamicsDeviation').getAttribute('aria-pressed') === 'true',
+            darkTheme: document.documentElement.dataset.theme === 'dark',
+            ioiMode: Number($('tapValue').value) === 0,
+            accentColor: pointColorHex,
+            pointBorder: COLORS.pointBorder,
+            deviationColor: 'rgba(130,144,161,.72)',
+            connectionColor: document.documentElement.dataset.theme === 'dark'
+                ? pointColor(100, 1, pointColorHex) : COLORS.pointBorder
+        };
+    }
+
+    // Cache only playback-invariant color data. Decay depends on the currently
+    // visible prefix, so its factor is calculated with inexpensive arithmetic
+    // while drawing instead of rebuilding an O(n) style array every frame.
+    function getPointStyleBase(config) {
+        const key = [config.pointColorHex, config.pointSize, config.decayBase,
+            config.decaySize, config.decayOpacity, config.decaySaturation].join('|');
+        if (pointStyleCache.key === key && pointStyleCache.color) return pointStyleCache.color;
+
+        const hex = config.pointColorHex;
+        const r = parseInt(hex.slice(1, 3), 16) / 255;
+        const g = parseInt(hex.slice(3, 5), 16) / 255;
+        const b = parseInt(hex.slice(5, 7), 16) / 255;
+        const max = Math.max(r, g, b), min = Math.min(r, g, b);
+        const lightness = (max + min) / 2;
+        let hue = 0, saturation = 0;
+        if (max !== min) {
+            const delta = max - min;
+            saturation = lightness > .5 ? delta / (2 - max - min) : delta / (max + min);
+            if (max === r) hue = (g - b) / delta + (g < b ? 6 : 0);
+            else if (max === g) hue = (b - r) / delta + 2;
+            else hue = (r - g) / delta + 4;
+            hue /= 6;
+        }
+        const color = { hue, saturation, lightness };
+        color.rgb = getPointColor(1, { decaySaturation: true }, color);
+        pointStyleCache = { key, color };
+        return color;
+    }
+
+    function getDecayFactor(index, end, decay, config) {
+        if (!config.decaySize && !config.decayOpacity && !config.decaySaturation) return 1;
+        const age = end <= 1 ? 0 : (end - 1 - index) / (end - 1);
+        return Math.pow(config.decayBase, age * decay);
+    }
+
+    function hueToRgb(p, q, t) {
+        if (t < 0) t += 1;
+        if (t > 1) t -= 1;
+        if (t < 1 / 6) return p + (q - p) * 6 * t;
+        if (t < 1 / 2) return q;
+        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+        return p;
+    }
+
+    function getPointColor(factor, config, baseColor) {
+        if (!config.decaySaturation) return baseColor.rgb;
+        const saturation = baseColor.saturation * factor;
+        const l = baseColor.lightness, h = baseColor.hue;
+        let r, g, b;
+        if (saturation === 0) r = g = b = l;
+        else {
+            const q = l < .5 ? l * (1 + saturation) : l + saturation - l * saturation;
+            const a = 2 * l - q;
+            r = hueToRgb(a, q, h + 1 / 3);
+            g = hueToRgb(a, q, h);
+            b = hueToRgb(a, q, h - 1 / 3);
+        }
+        return `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
+    }
+
+    function getPointRadius(factor, config) {
+        return config.decaySize ? 2 + (config.pointSize - 2) * factor : config.pointSize;
+    }
+
+    function getPointAlpha(factor, config, is3d = false) {
+        return config.decayOpacity ? .1 + .9 * factor : (is3d ? .88 : 1);
+    }
+
+    function scheduleRebuild(resetPlayheadToEnd = false) {
+        pendingRebuildReset = pendingRebuildReset || resetPlayheadToEnd;
+        if (rebuildRafId) return;
+        rebuildRafId = requestAnimationFrame(() => {
+            rebuildRafId = 0;
+            const reset = pendingRebuildReset;
+            pendingRebuildReset = false;
+            rebuild(reset);
+        });
+    }
+
     function openAxisPopover(axis) {
         const other = axis === 'tempo' ? 'dynamics' : 'tempo';
         $(other + 'Popover').classList.remove('open');
@@ -619,12 +763,12 @@
         return +$('tapValue').value === 0;
     }
 
-    function tempoAxisLabel() {
-        return isIoiMode() ? 'INTER-ONSET INTERVAL (S)' : 'TEMPO (BPM)';
+    function tempoAxisLabel(ioiMode = isIoiMode()) {
+        return ioiMode ? 'INTER-ONSET INTERVAL (S)' : 'TEMPO (BPM)';
     }
 
-    function formatTempoValue(value) {
-        return value.toFixed(isIoiMode() ? 2 : 1);
+    function formatTempoValue(value, ioiMode = isIoiMode()) {
+        return value.toFixed(ioiMode ? 2 : 1);
     }
 
     function get2DLayout(w, h) {
@@ -635,13 +779,13 @@
         return { b, pad, pw, ph };
     }
 
-    function renderAxisLabels2d(w, h, layout) {
+    function renderAxisLabels2d(w, h, layout, ioiMode) {
         const { b, pad, pw, ph } = layout;
         if (exportRendering) return;
         axisLabelLayer.classList.remove('hidden');
-        axisLabelLayer.querySelector('.tempo-hover-zone').style.cssText =
+        tempoHoverZone.style.cssText =
             `left:${pad.l}px;top:${pad.t + ph}px;width:${pw}px;height:18px`;
-        axisLabelLayer.querySelector('.dynamics-hover-zone').style.cssText =
+        dynamicsHoverZone.style.cssText =
             `left:28px;top:${pad.t}px;width:${Math.max(0, pad.l - 28)}px;height:${ph}px`;
         axisTickLabels.replaceChildren();
         for (let i = 0; i <= 5; i++) {
@@ -650,7 +794,7 @@
             label.className = 'axis-tick-label tempo-tick';
             label.dataset.axis = 'tempo';
             label.dataset.value = String(b.xmin + (b.xmax - b.xmin) * i / 5);
-            label.textContent = formatTempoValue(+label.dataset.value);
+            label.textContent = formatTempoValue(+label.dataset.value, ioiMode);
             label.style.left = `${x}px`;
             label.style.top = `${pad.t + ph + 10}px`;
             axisTickLabels.appendChild(label);
@@ -753,14 +897,14 @@
         }
     }
 
-    function draw2d(w, h, exportMode = false) {
+    function draw2d(w, h, exportMode = false, config) {
         const layout = get2DLayout(w, h),
             b = layout.b,
             pad = layout.pad,
             pw = layout.pw,
             ph = layout.ph;
         if (exportMode) exportRendering = true;
-        renderAxisLabels2d(w, h, layout);
+        renderAxisLabels2d(w, h, layout, config.ioiMode);
         if (exportMode) {
             ctx.save();
             ctx.fillStyle = COLORS.muted;
@@ -769,7 +913,7 @@
             for (let i = 0; i <= 5; i++) {
                 const x = pad.l + pw * i / 5;
                 ctx.textAlign = 'center';
-                ctx.fillText(formatTempoValue(b.xmin + (b.xmax - b.xmin) * i / 5), x, pad.t + ph + 19);
+                ctx.fillText(formatTempoValue(b.xmin + (b.xmax - b.xmin) * i / 5, config.ioiMode), x, pad.t + ph + 19);
                 const y = pad.t + ph - ph * i / 5;
                 ctx.textAlign = 'right';
                 ctx.fillText((b.ymin + (b.ymax - b.ymin) * i / 5).toFixed(1), pad.l - 10, y);
@@ -801,7 +945,7 @@
         }
         ctx.textAlign = 'center';
         ctx.fillStyle = axisLabelStyle('tempo');
-        ctx.fillText(tempoAxisLabel(), pad.l + pw / 2, h - 12);
+        ctx.fillText(tempoAxisLabel(config.ioiMode), pad.l + pw / 2, h - 12);
         registerAxisHit('tempo', pad.l + pw / 2, h - 16, 112, 24);
         ctx.save();
         ctx.translate(17, pad.t + ph / 2);
@@ -814,24 +958,21 @@
             sy = y => pad.t + ph - (y - b.ymin) / (b.ymax - b.ymin) * ph;
         const end = upperBoundTime(playhead),
             decay = duration > 0 ? Math.max(0, Math.min(1, playhead / duration)) : 0,
-            decayBase = getDecayBase();
-        if ($('connectPoints').checked && end > 1) {
+            pointStyleBase = getPointStyleBase(config);
+        if (config.connectPoints && end > 1) {
             // Clip connections to the plot area. Clamping each endpoint independently
             // can create artificial horizontal/vertical segments along the axes.
             ctx.save();
             ctx.beginPath();
             ctx.rect(pad.l, pad.t, pw, ph);
             ctx.clip();
-            ctx.strokeStyle = document.documentElement.dataset.theme === 'dark' ? pointColor(100, 1) : COLORS
-                .pointBorder;
+            ctx.strokeStyle = config.connectionColor;
             ctx.lineWidth = 1;
             for (let i = 1; i < end; i++) {
                 const p0 = series[i - 1],
                     p1 = series[i],
-                    age0 = (end - i) / (end - 1),
-                    age1 = (end - 1 - i) / (end - 1),
-                    opacity = $('decayOpacity').checked ? ((.1 + .9 * Math.pow(decayBase, age0 * decay)) + (.1 + .9 * Math.pow(decayBase,
-                        age1 * decay))) / 2 : 1;
+                    opacity = config.decayOpacity ? (getPointAlpha(getDecayFactor(i - 1, end, decay, config), config) +
+                        getPointAlpha(getDecayFactor(i, end, decay, config), config)) / 2 : 1;
                 ctx.globalAlpha = opacity;
                 ctx.beginPath();
                 ctx.moveTo(sx(p0.bpm), sy(p0.db));
@@ -840,8 +981,8 @@
             }
             ctx.restore();
         }
-        const showTempoDeviation = $('tempoDeviation').getAttribute('aria-pressed') === 'true',
-            showDynamicsDeviation = $('dynamicsDeviation').getAttribute('aria-pressed') === 'true';
+        const showTempoDeviation = config.tempoDeviation,
+            showDynamicsDeviation = config.dynamicsDeviation;
         if (showTempoDeviation || showDynamicsDeviation) {
             ctx.save();
             ctx.strokeStyle = 'rgba(130,144,161,.72)';
@@ -854,8 +995,7 @@
                     x1 = Math.max(pad.l, Math.min(pad.l + pw, sx(showTempoDeviation ? p.rawBpm : p.bpm))),
                     y1 = Math.max(pad.t, Math.min(pad.t + ph, sy(showDynamicsDeviation ? p.rawDb : p.db)));
                 if (Math.hypot(x1 - x0, y1 - y0) < .5) continue;
-                const age = end <= 1 ? 0 : (end - 1 - i) / (end - 1),
-                    pointAlpha = $('decayOpacity').checked ? .1 + .9 * Math.pow(decayBase, age * decay) : 1;
+                const pointAlpha = getPointAlpha(getDecayFactor(i, end, decay, config), config);
                 ctx.globalAlpha = .72 * pointAlpha;
                 ctx.beginPath();
                 ctx.moveTo(x0, y0);
@@ -865,19 +1005,16 @@
             ctx.restore();
         }
         for (let i = 0; i < end; i++) {
-            const p = series[i],
-                age = end <= 1 ? 0 : (end - 1 - i) / (end - 1);
-            const pointSize = +$('pointSize').value,
-                decayFactor = Math.pow(decayBase, age * decay),
-                radius = $('decaySize').checked ? 2 + (pointSize - 2) * decayFactor : pointSize,
-                alpha = $('decayOpacity').checked ? .1 + .9 * decayFactor : 1,
-                sat = $('decaySaturation').checked ? 100 * decayFactor : 100;
+            const p = series[i];
+            const factor = getDecayFactor(i, end, decay, config);
+            ctx.globalAlpha = getPointAlpha(factor, config);
             ctx.beginPath();
-            ctx.fillStyle = pointColor(sat, alpha);
+            ctx.fillStyle = getPointColor(factor, config, pointStyleBase);
             ctx.arc(Math.max(pad.l, Math.min(pad.l + pw, sx(p.bpm))), Math.max(pad.t, Math.min(pad.t + ph, sy(p
-                .db))), radius, 0, Math.PI * 2);
+                .db))), getPointRadius(factor, config), 0, Math.PI * 2);
             ctx.fill();
-            if ($('dataPointBorders').checked && i < end - 1) {
+            ctx.globalAlpha = 1;
+            if (config.dataPointBorders && i < end - 1) {
                 ctx.strokeStyle = COLORS.pointBorder;
                 ctx.lineWidth = .5;
                 ctx.stroke()
@@ -888,7 +1025,7 @@
             ctx.beginPath();
             ctx.fillStyle = COLORS.accent;
             ctx.arc(Math.max(pad.l, Math.min(pad.l + pw, sx(p.bpm))), Math.max(pad.t, Math.min(pad.t + ph, sy(p
-                .db))), Math.max(6, +$('pointSize').value) + 0.8, 0, Math.PI * 2);
+                .db))), Math.max(6, config.pointSize) + 0.8, 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = COLORS.pointBorder;
             ctx.lineWidth = 2;
@@ -928,11 +1065,11 @@
         }
     }
 
-    function draw3d(w, h) {
+    function draw3d(w, h, config) {
         const b = bounds(),
             end = upperBoundTime(playhead),
             decay = duration > 0 ? Math.max(0, Math.min(1, playhead / duration)) : 0,
-            decayBase = getDecayBase(),
+            pointStyleBase = getPointStyleBase(config),
             cy = Math.cos(yaw),
             sy = Math.sin(yaw),
             cp = Math.cos(pitch),
@@ -1010,7 +1147,7 @@
             x: .5,
             y: -.5,
             z: .5
-        }, tempoAxisLabel());
+        }, tempoAxisLabel(config.ioiMode));
         axisLabel('dynamics', {
             x: -.5,
             y: -.5,
@@ -1030,35 +1167,56 @@
             z: -.5
         }, 'TIME');
         const n = end;
-        if ($('connectPoints').checked && n > 1) {
+        // Reuse typed buffers across frames. Each visible point is normalized
+        // and projected once, then shared by connections, deviations and dots.
+        if (projectionCache.capacity < n) {
+            const capacity = Math.max(n, projectionCache.capacity ? projectionCache.capacity * 2 : 256);
+            projectionCache = {
+                capacity,
+                x: new Float64Array(capacity),
+                y: new Float64Array(capacity),
+                scale: new Float64Array(capacity)
+            };
+        }
+        const projectedX = projectionCache.x;
+        const projectedY = projectionCache.y;
+        const projectedScale = projectionCache.scale;
+        const xRange = b.xmax - b.xmin || 1;
+        const yRange = b.ymax - b.ymin || 1;
+        const xCenter = (b.xmin + b.xmax) / 2;
+        const yCenter = (b.ymin + b.ymax) / 2;
+        const timeScale = duration || 1;
+        for (let i = 0; i < n; i++) {
+            const point = series[i];
+            const coordX = Math.max(-.5, Math.min(.5, (point.bpm - xCenter) / xRange));
+            const coordY = Math.max(-.5, Math.min(.5, (point.db - yCenter) / yRange));
+            const coordZ = (duration / 2 - point.t) / timeScale;
+            const xr = coordX * cy - coordZ * sy;
+            const zr = coordX * sy + coordZ * cy;
+            const yr = coordY * cp - zr * sp;
+            const z2 = coordY * sp + zr * cp;
+            const scale = 3 / (3 + z2 * 1.15);
+            projectedX[i] = w / 2 + xr * w * .40 * scale;
+            projectedY[i] = h / 2 - yr * h * .40 * scale;
+            projectedScale[i] = scale;
+        }
+        if (config.connectPoints && n > 1) {
             ctx.save();
-            ctx.strokeStyle = document.documentElement.dataset.theme === 'dark' ? pointColor(100, 1) : COLORS
-                .pointBorder;
+            ctx.strokeStyle = config.connectionColor;
             ctx.lineWidth = 1;
             for (let i = 1; i < n; i++) {
-                const p0 = series[i - 1],
-                    p1 = series[i],
-                    coord = p => ({
-                        x: Math.max(-.5, Math.min(.5, (p.bpm - (b.xmin + b.xmax) / 2) / (b.xmax - b.xmin))),
-                        y: Math.max(-.5, Math.min(.5, (p.db - (b.ymin + b.ymax) / 2) / (b.ymax - b.ymin))),
-                        z: (duration / 2 - p.t) / (duration || 1)
-                    }),
-                    q0 = project(coord(p0)),
-                    q1 = project(coord(p1)),
-                    age0 = end <= 1 ? 0 : (end - i) / (end - 1),
-                    age1 = end <= 1 ? 0 : (end - 1 - i) / (end - 1),
-                    opacity = $('decayOpacity').checked ? ((.1 + .9 * Math.pow(decayBase, age0 * decay)) + (.1 + .9 * Math.pow(decayBase,
-                        age1 * decay))) / 2 : 1;
+                const opacity = config.decayOpacity ? (getPointAlpha(getDecayFactor(i - 1, end, decay, config), config) +
+                    getPointAlpha(getDecayFactor(i, end, decay, config), config)) / 2 : 1;
                 ctx.globalAlpha = opacity;
                 ctx.beginPath();
-                ctx.moveTo(q0.x, q0.y);
-                ctx.lineTo(q1.x, q1.y);
+                ctx.moveTo(projectedX[i - 1], projectedY[i - 1]);
+                ctx.lineTo(projectedX[i], projectedY[i]);
                 ctx.stroke()
             }
             ctx.restore();
         }
-        const showTempoDeviation = $('tempoDeviation').getAttribute('aria-pressed') === 'true',
-            showDynamicsDeviation = $('dynamicsDeviation').getAttribute('aria-pressed') === 'true';
+        const showTempoDeviation = config.tempoDeviation,
+            showDynamicsDeviation = config.dynamicsDeviation;
         if (showTempoDeviation || showDynamicsDeviation) {
             ctx.save();
             ctx.strokeStyle = 'rgba(130,144,161,.72)';
@@ -1066,68 +1224,46 @@
             for (let i = 0; i < n; i++) {
                 const p = series[i];
                 if (!Number.isFinite(p.rawBpm) || !Number.isFinite(p.rawDb)) continue;
-                const smoothed = project({
-                        x: Math.max(-.5, Math.min(.5, (p.bpm - (b.xmin + b.xmax) / 2) / (b.xmax - b.xmin))),
-                        y: Math.max(-.5, Math.min(.5, (p.db - (b.ymin + b.ymax) / 2) / (b.ymax - b.ymin))),
-                        z: (duration / 2 - p.t) / (duration || 1)
-                    }),
-                    deviationEnd = project({
-                        x: Math.max(-.5, Math.min(.5, ((showTempoDeviation ? p.rawBpm : p.bpm) -
-                            (b.xmin + b.xmax) / 2) / (b.xmax - b.xmin))),
-                        y: Math.max(-.5, Math.min(.5, ((showDynamicsDeviation ? p.rawDb : p.db) -
-                            (b.ymin + b.ymax) / 2) / (b.ymax - b.ymin))),
-                        z: (duration / 2 - p.t) / (duration || 1)
-                    });
-                if (Math.hypot(deviationEnd.x - smoothed.x, deviationEnd.y - smoothed.y) < .5) continue;
-                const age = n <= 1 ? 0 : (n - 1 - i) / (n - 1),
-                    pointAlpha = $('decayOpacity').checked ? .1 + .9 * Math.pow(decayBase, age * decay) : 1;
+                const devX = Math.max(-.5, Math.min(.5, ((showTempoDeviation ? p.rawBpm : p.bpm) - xCenter) / xRange));
+                const devY = Math.max(-.5, Math.min(.5, ((showDynamicsDeviation ? p.rawDb : p.db) - yCenter) / yRange));
+                const zr = devX * sy + ((duration / 2 - p.t) / timeScale) * cy;
+                const xr = devX * cy - ((duration / 2 - p.t) / timeScale) * sy;
+                const yr = devY * cp - zr * sp;
+                const devZ = devY * sp + zr * cp;
+                const devScale = 3 / (3 + devZ * 1.15);
+                const devScreenX = w / 2 + xr * w * .40 * devScale;
+                const devScreenY = h / 2 - yr * h * .40 * devScale;
+                if (Math.hypot(devScreenX - projectedX[i], devScreenY - projectedY[i]) < .5) continue;
+                const pointAlpha = getPointAlpha(getDecayFactor(i, end, decay, config), config);
                 ctx.globalAlpha = .72 * pointAlpha;
                 ctx.beginPath();
-                ctx.moveTo(smoothed.x, smoothed.y);
-                ctx.lineTo(deviationEnd.x, deviationEnd.y);
+                ctx.moveTo(projectedX[i], projectedY[i]);
+                ctx.lineTo(devScreenX, devScreenY);
                 ctx.stroke();
             }
             ctx.restore();
         }
         for (let i = 0; i < n; i++) {
-            const p = series[i],
-                x = Math.max(-.5, Math.min(.5, (p.bpm - (b.xmin + b.xmax) / 2) / (b.xmax - b.xmin))),
-                y = Math.max(-.5, Math.min(.5, (p.db - (b.ymin + b.ymax) / 2) / (b.ymax - b.ymin))),
-                z = (duration / 2 - p.t) / (duration || 1),
-                q = project({
-                    x,
-                    y,
-                    z
-                }),
-                age = n <= 1 ? 0 : (n - 1 - i) / (n - 1);
-            const pointSize = +$('pointSize').value,
-                decayFactor = Math.pow(decayBase, age * decay),
-                r = ($('decaySize').checked ? 2 + (pointSize - 2) * decayFactor : pointSize) * q.scale,
-                alpha = $('decayOpacity').checked ? .1 + .9 * decayFactor : .88,
-                sat = $('decaySaturation').checked ? 100 * decayFactor : 100;
+            const factor = getDecayFactor(i, n, decay, config);
+            const r = getPointRadius(factor, config) * projectedScale[i];
+            ctx.globalAlpha = getPointAlpha(factor, config, true);
             ctx.beginPath();
-            ctx.fillStyle = pointColor(sat, alpha);
-            ctx.arc(q.x, q.y, Math.max(1, r), 0, Math.PI * 2);
+            ctx.fillStyle = getPointColor(factor, config, pointStyleBase);
+            ctx.arc(projectedX[i], projectedY[i], Math.max(1, r), 0, Math.PI * 2);
             ctx.fill();
-            if ($('dataPointBorders').checked && i < n - 1) {
+            ctx.globalAlpha = 1;
+            if (config.dataPointBorders && i < n - 1) {
                 ctx.strokeStyle = COLORS.pointBorder;
                 ctx.lineWidth = .5;
                 ctx.stroke()
             }
         }
         if (end) {
-            const p = series[end - 1],
-                x = Math.max(-.5, Math.min(.5, (p.bpm - (b.xmin + b.xmax) / 2) / (b.xmax - b.xmin))),
-                y = Math.max(-.5, Math.min(.5, (p.db - (b.ymin + b.ymax) / 2) / (b.ymax - b.ymin))),
-                z = (duration / 2 - p.t) / (duration || 1),
-                q = project({
-                    x,
-                    y,
-                    z
-                });
+            const markerIndex = end - 1;
             ctx.beginPath();
             ctx.fillStyle = COLORS.accent;
-            ctx.arc(q.x, q.y, Math.max(6, +$('pointSize').value + 0.5) * q.scale, 0, Math.PI * 2);
+            ctx.arc(projectedX[markerIndex], projectedY[markerIndex],
+                Math.max(6, config.pointSize + 0.5) * projectedScale[markerIndex], 0, Math.PI * 2);
             ctx.fill();
             ctx.strokeStyle = COLORS.pointBorder;
             ctx.lineWidth = 2;
@@ -1341,7 +1477,7 @@
         if (smoothingSyncEnabled) {
             setSmoothingValue(otherId, value);
         }
-        rebuild();
+        scheduleRebuild();
     });
 
     function updateHybridBalanceLabels() {
@@ -1353,7 +1489,7 @@
     $('hybridMix').addEventListener('input', () => {
         updateHybridBalanceLabels();
         writeStore(safeStore('sessionStorage'), 'pw.hybridMix', $('hybridMix').value);
-        rebuild();
+        scheduleRebuild();
     });
 
     $('smoothingSync').addEventListener('click', () => {
