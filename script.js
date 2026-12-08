@@ -93,10 +93,10 @@
 
     function getDecayBase() {
         return ({
-            strong: 0.05,
-            medium: 0.2,
-            weak: 0.4
-        })[$('decayLevel').value] || 0.05;
+            strong: 0.02,
+            medium: 0.1,
+            weak: 0.2
+        })[$('decayLevel').value] || 0.02;
     }
 
     function updateDecayLevelSwitch() {
@@ -583,7 +583,8 @@
             ctx.fillText('Load timing and dynamics CSV files to visualize a performance', w / 2, h / 2 - 8);
             return
         }
-        if (mode === '2d') draw2d(w, h, exportMode, renderConfig);
+        if (mode === '2d') 
+            draw2d(w, h, exportMode, renderConfig);
         else {
             axisLabelLayer.classList.add('hidden');
             hideFloatingAxisLabel();
@@ -725,7 +726,7 @@
     }
 
     function getPointAlpha(factor, config, is3d = false) {
-        return config.decayOpacity ? .1 + .9 * factor : (is3d ? .88 : 1);
+        return config.decayOpacity ? .1 + .85 * factor : (is3d ? .95 : 1);
     }
 
     function scheduleRebuild(resetPlayheadToEnd = false) {
