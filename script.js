@@ -95,7 +95,7 @@
         return ({
             strong: 0.02,
             medium: 0.1,
-            weak: 0.2
+            weak: 0.3
         })[$('decayLevel').value] || 0.02;
     }
 
@@ -110,9 +110,6 @@
     function restorePreferences() {
         $('smoothTempo').value = readStore(safeStore('sessionStorage'), 'pw.smoothTempo', '1.2');
         $('smoothDyn').value = readStore(safeStore('sessionStorage'), 'pw.smoothDyn', '1.2');
-        $('hybridMix').value = Math.max(0, Math.min(100, Number(
-            readStore(safeStore('sessionStorage'), 'pw.hybridMix', '20'))));
-        updateHybridBalanceLabels();
         const savedMode = readStore(safeStore('sessionStorage'), 'pw.mode', '2d');
         mode = savedMode === '3d' ? '3d' : '2d';
         $('pointSize').value = Math.max(5, Math.min(30, Number(readStore(safeStore('localStorage'), 'pw.pointSize',
@@ -184,23 +181,142 @@
         return rows.map(r => r.nums.filter(x => x !== null)).filter(a => a.length >= count)
     }
 
+    const TEMPO_UNITS = [
+        { value: 4, name: 'whole note' },
+        { value: 2, name: 'half note' },
+        { value: 1, name: 'quarter note' },
+        { value: 0.5, name: 'eighth note' },
+        { value: 1 / 3, name: 'eighth-note triplet' },
+        { value: 0.25, name: 'sixteenth note' },
+        { value: 0.125, name: 'thirty-second note' }
+    ];
+
+    function median(values) {
+        if (!values.length) return NaN;
+        const sorted = [...values].sort((a, b) => a - b);
+        const mid = Math.floor(sorted.length / 2);
+        return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+
+    function inferLabelUnit(rows, timestampColumn) {
+        const beatCounts = new Map();
+        for (const row of rows) {
+            let parsed = null;
+            for (let col = 0; col < row.cells.length; col++) {
+                if (col === timestampColumn) continue;
+                const match = row.cells[col].trim().match(/^(\d+)[.:](\d+)(?:[.:](\d+))?$/);
+                if (match) { parsed = `${match[1]}.${match[2]}`; break; }
+            }
+            if (parsed) beatCounts.set(parsed, (beatCounts.get(parsed) || 0) + 1);
+        }
+        if (beatCounts.size < 8) return null;
+        const counts = [...beatCounts.values()];
+        const rounded = counts.map(n => Math.min(8, Math.max(1, Math.round(n))));
+        const frequency = new Map();
+        for (const n of rounded) frequency.set(n, (frequency.get(n) || 0) + 1);
+        const [perBeat, occurrences] = [...frequency.entries()].sort((a, b) => b[1] - a[1])[0];
+        const consistency = occurrences / rounded.length;
+        if (consistency < 0.65) return null;
+        const mapping = { 1: 1, 2: 0.5, 3: 1 / 3, 4: 0.25, 8: 0.125 };
+        return mapping[perBeat] ? { value: mapping[perBeat], source: 'label', confidence: consistency } : null;
+    }
+
+    function inferStatisticalUnit(points) {
+        const intervals = [];
+        for (let i = 1; i < points.length; i++) {
+            const dt = points[i].t - points[i - 1].t;
+            if (Number.isFinite(dt) && dt > 0) intervals.push(dt);
+        }
+        if (intervals.length < 4) return { value: 1, source: 'fallback' };
+        const interval = median(intervals);
+        const candidates = TEMPO_UNITS.map(unit => ({
+            ...unit,
+            bpm: 60 * unit.value / interval
+        })).filter(unit => unit.bpm >= 40 && unit.bpm <= 240);
+        if (!candidates.length) return { value: 1, source: 'fallback' };
+        candidates.sort((a, b) => Math.abs(Math.log(a.bpm / 80)) - Math.abs(Math.log(b.bpm / 80)));
+        return { value: candidates[0].value, source: 'statistical', bpm: candidates[0].bpm };
+    }
+
+    function inferPointLabelUnit(points) {
+        const counts = new Map();
+        for (const point of points) {
+            const match = String(point.label || '').match(/^(\d+)[.:](\d+)(?:[.:](\d+))?$/);
+            if (match) {
+                const key = `${match[1]}.${match[2]}`;
+                counts.set(key, (counts.get(key) || 0) + 1);
+            }
+        }
+        if (counts.size < 8) return null;
+        const frequency = new Map();
+        for (const count of counts.values()) frequency.set(count, (frequency.get(count) || 0) + 1);
+        const [perBeat, occurrences] = [...frequency.entries()].sort((a, b) => b[1] - a[1])[0];
+        const consistency = occurrences / counts.size;
+        const mapping = { 1: 1, 2: 0.5, 3: 1 / 3, 4: 0.25, 8: 0.125 };
+        return consistency >= 0.65 && mapping[perBeat] ? { value: mapping[perBeat], source: 'label', confidence: consistency } : null;
+    }
+
+    function detectTempoUnit(points, rows = null, timestampColumn = 0) {
+        const label = rows ? inferLabelUnit(rows, timestampColumn) : inferPointLabelUnit(points);
+        return label || inferStatisticalUnit(points);
+    }
+
+    function applyTempoUnit(value) {
+        $('tapValue').value = String(value);
+        const rhythmicValue = +$('tapValue').value;
+        timing = timing.map(p => ({ ...p, bpm: rhythmicValue === 0 ? p.dt : 60 / p.dt * rhythmicValue }));
+    }
+
     function readTiming(text) {
         const rows = parseRows(text);
-        const rhythmicValue = +$('tapValue').value;
-        const vals = firstNumbers(rows, 1).map(a => a[0]).filter(Number.isFinite);
-        const ts = vals.filter((v, i) => i === 0 || v > vals[i - 1]);
+        if (rows.length < 2) throw Error('At least two tapping timestamps are required.');
+        // Select the numeric column that behaves most like an increasing time axis.
+        const columnCount = Math.max(...rows.map(row => row.cells.length));
+        let bestColumn = -1, bestScore = -Infinity, timestamps = [];
+        for (let col = 0; col < columnCount; col++) {
+            const values = rows.map(row => {
+                const raw = row.cells[col];
+                const n = Number(raw);
+                return raw !== undefined && raw.trim() !== '' && Number.isFinite(n) ? n : null;
+            });
+            const present = values.filter(v => v !== null);
+            if (present.length < 2) continue;
+            let increasing = 0;
+            for (let i = 1; i < present.length; i++) if (present[i] > present[i - 1]) increasing++;
+            const ratio = increasing / (present.length - 1);
+            const intervals = present.slice(1).map((v, i) => v - present[i]).filter(v => v > 0);
+            const med = median(intervals);
+            const plausible = med >= 0.005 && med <= 30 ? 1 : 0;
+            const score = ratio * 10 + plausible + (col === 0 ? 0.05 : 0);
+            if (score > bestScore) { bestScore = score; bestColumn = col; timestamps = values; }
+        }
+        if (bestColumn < 0) throw Error('Could not identify an increasing timestamp column in the tapping CSV.');
+        const ts = [], timestampRows = new Map();
+        let lastTimestamp = -Infinity;
+        for (let i = 0; i < timestamps.length; i++) {
+            const value = timestamps[i];
+            if (value !== null && value > lastTimestamp) {
+                ts.push(value);
+                lastTimestamp = value;
+                timestampRows.set(value, rows[i]);
+            }
+        }
         if (ts.length < 2) throw Error('At least two increasing tapping timestamps are required.');
-        return ts.map((t, i) => {
+        const points = ts.map((t, i) => {
+            const row = timestampRows.get(t);
             let dt;
             if (i === 0) dt = ts[1] - ts[0];
             else if (i === ts.length - 1) dt = ts[i] - ts[i - 1];
             else dt = (ts[i + 1] - ts[i - 1]) / 2;
-            return {
-                t,
-                dt,
-                bpm: rhythmicValue === 0 ? dt : 60 / dt * rhythmicValue
+            let label = null;
+            if (row) for (let col = 0; col < row.cells.length; col++) {
+                if (col === bestColumn) continue;
+                if (/^\d+[.:]\d+(?:[.:]\d+)?$/.test(row.cells[col].trim())) { label = row.cells[col].trim(); break; }
             }
-        }).filter(p => p.bpm > 0 && (rhythmicValue === 0 || p.bpm < 1000))
+            return { t, dt, bpm: 60 / dt, label };
+        }).filter(p => p.dt > 0 && Number.isFinite(p.dt));
+        points._detection = detectTempoUnit(points, rows, bestColumn);
+        return points;
     }
 
     function readDynamics(text) {
@@ -212,10 +328,9 @@
         return vals
     }
 
-    // Compute a complete smoothed series with monotonic window cursors. The
-    // source timestamps are ordered, so each cursor advances at most data.length
-    // times over the entire pass. No per-point slices or sample objects are made.
-    function smoothValues(data, key, sigma, quadraticMix) {
+    // Gaussian smoothing with monotonic window cursors. Source timestamps are
+    // ordered, so each cursor advances at most data.length times per pass.
+    function smoothValues(data, key, sigma) {
         const count = data.length;
         const values = new Float64Array(count);
         if (sigma <= 0) {
@@ -223,100 +338,24 @@
             return values;
         }
 
-        const mix = Math.max(0, Math.min(1, quadraticMix));
-        const useGaussian = mix < 1;
-        const useQuadratic = mix > 0;
-        const gaussianRadius = 3 * sigma;
-        const quadraticSigma = sigma * 1.7;
-        const quadraticRadius = 2 * quadraticSigma;
-        const fallbackRadius = 3 * quadraticSigma;
-        let gLo = 0, gHi = 0, qLo = 0, qHi = 0, fLo = 0, fHi = 0;
-        const matrix = new Float64Array(12);
+        const radius = 3 * sigma;
+        let lo = 0, hi = 0;
+        for (let i = 0; i < count; i++) {
+            const t = data[i].t;
+            const left = t - radius, right = t + radius;
+            while (lo < count && data[lo].t < left) lo++;
+            if (hi < lo) hi = lo;
+            while (hi < count && data[hi].t <= right) hi++;
 
-        function gaussianAtIndex(t, lo, hi, filterSigma) {
             let sum = 0, weightSum = 0;
             for (let j = lo; j < hi; j++) {
                 const point = data[j];
-                const d = (point.t - t) / filterSigma;
-                const weight = Math.exp(-0.5 * d * d);
+                const distance = (point.t - t) / sigma;
+                const weight = Math.exp(-0.5 * distance * distance);
                 sum += point[key] * weight;
                 weightSum += weight;
             }
-            return weightSum ? sum / weightSum : data[0][key];
-        }
-
-        for (let i = 0; i < count; i++) {
-            const t = data[i].t;
-            if (useGaussian) {
-                const left = t - gaussianRadius, right = t + gaussianRadius;
-                while (gLo < count && data[gLo].t < left) gLo++;
-                if (gHi < gLo) gHi = gLo;
-                while (gHi < count && data[gHi].t <= right) gHi++;
-            }
-            if (useQuadratic) {
-                const left = t - quadraticRadius, right = t + quadraticRadius;
-                while (qLo < count && data[qLo].t < left) qLo++;
-                if (qHi < qLo) qHi = qLo;
-                while (qHi < count && data[qHi].t <= right) qHi++;
-                const leftFallback = t - fallbackRadius, rightFallback = t + fallbackRadius;
-                while (fLo < count && data[fLo].t < leftFallback) fLo++;
-                if (fHi < fLo) fHi = fLo;
-                while (fHi < count && data[fHi].t <= rightFallback) fHi++;
-            }
-
-            let gaussian = 0;
-            if (useGaussian) gaussian = gaussianAtIndex(t, gLo, gHi, sigma);
-            if (!useQuadratic) {
-                values[i] = gaussian;
-                continue;
-            }
-
-            let quadratic = NaN;
-            if (qHi - qLo >= 3) {
-                // Weighted quadratic least-squares fit, accumulated directly
-                // from the source points (x normalized to [-1, 1]).
-                let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
-                let y0 = 0, y1 = 0, y2 = 0;
-                for (let j = qLo; j < qHi; j++) {
-                    const point = data[j];
-                    const x = (point.t - t) / quadraticRadius;
-                    const x2 = x * x, x3 = x2 * x, x4 = x2 * x2;
-                    const y = point[key];
-                    s0 += 1; s1 += x; s2 += x2; s3 += x3; s4 += x4;
-                    y0 += y; y1 += y * x; y2 += y * x2;
-                }
-                matrix[0] = s0; matrix[1] = s1; matrix[2] = s2; matrix[3] = y0;
-                matrix[4] = s1; matrix[5] = s2; matrix[6] = s3; matrix[7] = y1;
-                matrix[8] = s2; matrix[9] = s3; matrix[10] = s4; matrix[11] = y2;
-
-                // Same partial-pivot Gaussian elimination as the reference
-                // implementation, using one reusable fixed-size buffer.
-                let valid = true;
-                for (let col = 0; col < 3; col++) {
-                    let pivot = col;
-                    for (let row = col + 1; row < 3; row++)
-                        if (Math.abs(matrix[row * 4 + col]) > Math.abs(matrix[pivot * 4 + col])) pivot = row;
-                    if (Math.abs(matrix[pivot * 4 + col]) < 1e-11) { valid = false; break; }
-                    if (pivot !== col) {
-                        const a = col * 4, b = pivot * 4;
-                        for (let j = 0; j < 4; j++) {
-                            const temp = matrix[a + j]; matrix[a + j] = matrix[b + j]; matrix[b + j] = temp;
-                        }
-                    }
-                    const rowOffset = col * 4;
-                    const divisor = matrix[rowOffset + col];
-                    for (let j = col; j < 4; j++) matrix[rowOffset + j] /= divisor;
-                    for (let row = 0; row < 3; row++) {
-                        if (row === col) continue;
-                        const offset = row * 4;
-                        const factor = matrix[offset + col];
-                        for (let j = col; j < 4; j++) matrix[offset + j] -= factor * matrix[rowOffset + j];
-                    }
-                }
-                if (valid) quadratic = matrix[3];
-            }
-            if (!Number.isFinite(quadratic)) quadratic = gaussianAtIndex(t, fLo, fHi, quadraticSigma);
-            values[i] = mix >= 1 ? quadratic : gaussian * (1 - mix) + quadratic * mix;
+            values[i] = weightSum ? sum / weightSum : data[i][key];
         }
         return values;
     }
@@ -394,6 +433,7 @@
         playhead = Math.min(playhead, duration);
         $('scrub').value = duration ? playhead / duration * 1000 : 0;
         updateClock();
+        updateStatistics();
     }
 
     function rebuild(resetPlayheadToEnd = false) {
@@ -405,15 +445,16 @@
         if (!timing.length || !dynamics.length) {
             series = [];
             updateDuration();
+            updateStatistics();
+            syncAxisInputs();
             draw();
             return
         }
         const raw = alignDynamics();
         const st = +$('smoothTempo').value,
-            sd = +$('smoothDyn').value,
-            hybridMix = Number($('hybridMix').value) / 100;
-        const smoothedTempo = smoothValues(raw, 'bpm', st, hybridMix);
-        const smoothedDynamics = smoothValues(raw, 'db', sd, hybridMix);
+            sd = +$('smoothDyn').value;
+        const smoothedTempo = smoothValues(raw, 'bpm', st);
+        const smoothedDynamics = smoothValues(raw, 'db', sd);
         series = raw.map((p, i) => ({
             t: p.t,
             rawBpm: p.bpm,
@@ -428,14 +469,46 @@
             : Math.min(previousPlayhead, duration);
         $('scrub').value = duration ? playhead / duration * 1000 : 0;
         syncAxisInputs();
-        $('pointCount').textContent = `${series.length.toLocaleString()} aligned points`;
+        updateStatistics();
         updateClock();
         draw()
     }
 
     function updateClock() {
         const fmt = t => `${String(Math.floor(t/60)).padStart(2,'0')}:${(t%60).toFixed(1).padStart(4,'0')}`;
-        $('clock').textContent = `${fmt(playhead)} / ${fmt(duration)}`
+        $('clock').textContent = fmt(playhead);
+        $('totalTime').textContent = fmt(duration)
+    }
+
+    function updateStatistics() {
+        const fmtInt = value => Number(value || 0).toLocaleString();
+        const summarize = (items, getValue, digits = 1) => {
+            let min = Infinity, max = -Infinity, sum = 0, count = 0;
+            for (const item of items) {
+                const value = getValue(item);
+                if (!Number.isFinite(value)) continue;
+                if (value < min) min = value;
+                if (value > max) max = value;
+                sum += value;
+                count++;
+            }
+            return count ? {
+                range: `[${min.toFixed(digits)}, ${max.toFixed(digits)}]`,
+                average: (sum / count).toFixed(digits)
+            } : { range: '—', average: '—' };
+        };
+        const tempoStats = summarize(timing, point => point.bpm);
+        const dynamicsStats = summarize(dynamics, point => point.v, 2);
+        $('statTapping').textContent = fmtInt(timing.length);
+        $('statDynamics').textContent = fmtInt(dynamics.length);
+        $('statAligned').textContent = fmtInt(series.length);
+        $('statTempoRange').textContent = tempoStats.range;
+        $('statTempoAverage').textContent = tempoStats.average;
+        $('statDynamicsRange').textContent = dynamicsStats.range;
+        $('statDynamicsAverage').textContent = dynamicsStats.average;
+        $('statAudio').textContent = audioReady && audio
+            ? (audio.duration > 0 ? 'Loaded' : 'Loaded (duration unknown)')
+            : 'Not loaded';
     }
 
     function setMode(m) {
@@ -541,7 +614,15 @@
                 max: a.ymax
             }
         }
+        const previousMode = axisModes[axis];
         axisModes[axis] = mode;
+        if (axis === 'tempo' && mode === 'auto' && previousMode === 'manual' && timing.length) {
+            const detection = detectTempoUnit(timing);
+            applyTempoUnit(detection.value);
+            rebuild();
+            const unit = TEMPO_UNITS.find(item => Math.abs(item.value - detection.value) < 1e-9);
+            message(`Tempo unit detected (${detection.source}): ${unit ? unit.name : 'quarter note'}.`);
+        }
         syncAxisInputs();
         draw()
     }
@@ -1486,18 +1567,6 @@
         scheduleRebuild();
     });
 
-    function updateHybridBalanceLabels() {
-        const quadratic = Math.max(0, Math.min(100, Number($('hybridMix').value)));
-        $('gaussianMixLabel').textContent = `${100 - quadratic}% Gaussian`;
-        $('quadraticMixLabel').textContent = `Quadratic ${quadratic}%`;
-    }
-
-    $('hybridMix').addEventListener('input', () => {
-        updateHybridBalanceLabels();
-        writeStore(safeStore('sessionStorage'), 'pw.hybridMix', $('hybridMix').value);
-        scheduleRebuild();
-    });
-
     $('smoothingSync').addEventListener('click', () => {
         smoothingSyncEnabled = !smoothingSyncEnabled;
         writeStore(safeStore('localStorage'), 'pw.smoothingSync', smoothingSyncEnabled);
@@ -1516,17 +1585,18 @@
             ...p,
             bpm: rhythmicValue === 0 ? p.dt : 60 / p.dt * rhythmicValue
         }));
+        syncAxisInputs();
         rebuild();
     });
     $('mode2d').addEventListener('click', () => setMode('2d'));
     $('mode3d').addEventListener('click', () => setMode('3d'));
     $('playBtn').addEventListener('click', togglePlay);
     $('scrub').addEventListener('input', () => {
-        stopPlayback();
         playhead = duration * (+$('scrub').value / 1000);
         if (audio && audioReady && Number.isFinite(audio.duration) && audio.duration > 0) {
-            audio.currentTime = Math.min(audio.duration, Math.max(0, playhead));
-            audioEnded = playhead >= audio.duration;
+            const audioPosition = playhead + playbackOffsetMs / 1000;
+            audio.currentTime = Math.min(audio.duration, Math.max(0, audioPosition));
+            audioEnded = audio.currentTime >= audio.duration;
         }
         updateClock();
         draw()
@@ -1939,6 +2009,10 @@
     function updateExportButtonState() {
         const ready = timing.length > 0 && dynamics.length > 0;
         $('exportImageBtn').disabled = !ready;
+        $('exportVideoBtn').disabled = !ready;
+        $('exportVideoBtn').title = ready
+            ? 'Export the current performance as a video'
+            : 'Load both tapping and dynamics data to enable video export';
         $('exportImageBtn').title = ready
             ? 'Export the current visualization'
             : 'Load both tapping and dynamics data to enable image export';
@@ -1963,6 +2037,7 @@
 
     function saveExportSettings() {
         const settings = {
+            ...readExportSettings(),
             preset: exportPreset.value,
             width: exportWidth.value,
             height: exportHeight.value,
@@ -1970,6 +2045,19 @@
             scale: exportScale.value,
             theme: exportTheme.value,
             transparent: exportTransparent.checked
+        };
+        writeStore(safeStore('localStorage'), EXPORT_SETTINGS_KEY, JSON.stringify(settings));
+    }
+
+    function saveVideoExportSettings() {
+        const settings = {
+            ...readExportSettings(),
+            videoPreset: $('videoPreset').value,
+            videoFps: $('videoFps').value,
+            videoCompression: $('videoCompression').value,
+            scale: $('videoScale').value,
+            theme: $('videoTheme').value,
+            videoIncludeAudio: $('videoIncludeAudio').checked
         };
         writeStore(safeStore('localStorage'), EXPORT_SETTINGS_KEY, JSON.stringify(settings));
     }
@@ -2012,9 +2100,544 @@
         exportWidth.select();
     }
 
+
     function closeExportDialog() {
         exportModal.classList.remove('open');
         $('exportImageBtn').focus();
+    }
+
+    const VIDEO_PRESETS = {
+        '720sq': { width: 720, height: 720 },
+        '72043': { width: 960, height: 720 },
+        '1080sq': { width: 1080, height: 1080 },
+        '108043': { width: 1440, height: 1080 },
+        '2160sq': { width: 2160, height: 2160 },
+        '216043': { width: 2880, height: 2160 }
+    };
+    let activeVideoExport = null;
+
+    function setVideoExportError(text = '') {
+        const error = $('videoExportError');
+        error.textContent = text;
+        error.hidden = !text;
+    }
+
+    function openVideoExportDialog() {
+        const saved = readExportSettings();
+        $('videoTheme').value = saved.theme === 'light' || saved.theme === 'dark'
+            ? saved.theme : (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+        $('videoScale').value = String(Math.max(50, Math.min(300, Number(saved.scale) || 100)));
+        $('videoScaleValue').textContent = `${$('videoScale').value}%`;
+        $('videoFps').value = ['24', '30', '60'].includes(String(saved.videoFps)) ? String(saved.videoFps) : '30';
+        $('videoPreset').value = Object.hasOwn(VIDEO_PRESETS, saved.videoPreset) ? saved.videoPreset : '1080sq';
+        $('videoCompression').value = ['high', 'medium', 'low'].includes(saved.videoCompression) ? saved.videoCompression : 'high';
+        $('videoIncludeAudio').disabled = !audio || !audioReady;
+        $('videoIncludeAudio').checked = saved.videoIncludeAudio === undefined ? !!audio && audioReady :
+            (saved.videoIncludeAudio === true || saved.videoIncludeAudio === 'true');
+        if (!$('videoIncludeAudio').disabled) $('videoIncludeAudio').checked = !!$('videoIncludeAudio').checked;
+        setVideoExportError();
+        $('videoExportModal').classList.add('open');
+        $('videoPreset').focus();
+    }
+
+    function closeVideoExportDialog() {
+        $('videoExportModal').classList.remove('open');
+        $('exportVideoBtn').focus();
+    }
+
+    function formatVideoClock(seconds) {
+        const value = Math.max(0, Math.floor(seconds || 0));
+        return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+    }
+
+    function updateVideoProgress(done, total, startedAt) {
+        const ratio = total ? Math.min(0.99, done / total * 0.99) : 0,
+            elapsed = (performance.now() - startedAt) / 1000,
+            remaining = done > 0 ? elapsed / done * (total - done) : 0;
+        $('videoProgressTrack').classList.remove('indeterminate');
+        $('videoProgressBar').style.width = `${(ratio * 100).toFixed(1)}%`;
+        $('videoProgressPercent').textContent = `${Math.floor(ratio * 100)}%`;
+        $('videoProgressFrames').textContent = `${done.toLocaleString()} / ${total.toLocaleString()} frames`;
+        $('videoProgressElapsed').textContent = `Elapsed: ${formatVideoClock(elapsed)}`;
+        $('videoProgressRemaining').textContent = done >= total
+            ? 'Preparing final output…' : `Remaining: ${formatVideoClock(remaining)}`;
+    }
+
+    function setVideoProgressStage(label, startedAt) {
+        const elapsed = (performance.now() - startedAt) / 1000;
+        $('videoProgressTrack').classList.add('indeterminate');
+        $('videoProgressBar').style.width = '35%';
+        $('videoProgressPercent').textContent = '99%';
+        $('videoProgressElapsed').textContent = `Elapsed: ${formatVideoClock(elapsed)}`;
+        $('videoProgressRemaining').textContent = label;
+    }
+
+    function completeVideoProgress(startedAt) {
+        const elapsed = (performance.now() - startedAt) / 1000;
+        $('videoProgressTrack').classList.remove('indeterminate');
+        $('videoProgressBar').style.width = '100%';
+        $('videoProgressPercent').textContent = '100%';
+        $('videoProgressElapsed').textContent = `Elapsed: ${formatVideoClock(elapsed)}`;
+        $('videoProgressRemaining').textContent = 'Complete';
+    }
+
+    function paintVideoBackground(targetContext, width, height, stageA, stageB) {
+        targetContext.save();
+        targetContext.globalCompositeOperation = 'destination-over';
+        targetContext.setTransform(1, 0, 0, 1, 0, 0);
+        targetContext.translate(width / 2, height * .45);
+        targetContext.scale(width * .68, height * .68);
+        const gradient = targetContext.createRadialGradient(0, 0, 0, 0, 0, 1);
+        gradient.addColorStop(0, stageA);
+        gradient.addColorStop(1, stageB);
+        targetContext.fillStyle = gradient;
+        targetContext.fillRect(-1 / 1.36, -.45 / .68, 1 / .68, 1 / .68);
+        targetContext.restore();
+    }
+
+    function renderVideoFrame(targetCanvas, targetContext, width, height, timestamp, settings, renderState) {
+        const previousContext = ctx,
+            previousTheme = document.documentElement.dataset.theme,
+            previousContrast = document.documentElement.dataset.contrast,
+            previousColors = { ...COLORS },
+            previousAxisHover = axisHover,
+            previousExportRendering = exportRendering,
+            previousPlayhead = playhead;
+        try {
+            document.documentElement.dataset.theme = settings.theme;
+            document.documentElement.dataset.contrast = 'high';
+            const computed = getComputedStyle(document.documentElement),
+                stageA = computed.getPropertyValue('--stage-a').trim(),
+                stageB = computed.getPropertyValue('--stage-b').trim(),
+                screenWidth = Math.max(1, canvas.clientWidth),
+                screenHeight = Math.max(1, canvas.clientHeight),
+                automaticScale = Math.sqrt((width * height) / (screenWidth * screenHeight)),
+                effectiveScale = automaticScale * settings.scale,
+                logicalWidth = width / effectiveScale,
+                logicalHeight = height / effectiveScale;
+            ctx = targetContext;
+            targetContext.setTransform(effectiveScale, 0, 0, effectiveScale, 0, 0);
+            playhead = timestamp;
+            axisHover = null;
+            exportRendering = true;
+            draw(logicalWidth, logicalHeight, true);
+            exportRendering = false;
+            paintVideoBackground(targetContext, width, height, stageA, stageB);
+            renderState.lastTime = timestamp;
+        } finally {
+            ctx = previousContext;
+            playhead = previousPlayhead;
+            exportRendering = previousExportRendering;
+            if (previousTheme === undefined) delete document.documentElement.dataset.theme;
+            else document.documentElement.dataset.theme = previousTheme;
+            if (previousContrast === undefined) delete document.documentElement.dataset.contrast;
+            else document.documentElement.dataset.contrast = previousContrast;
+            Object.assign(COLORS, previousColors);
+            axisHover = previousAxisHover;
+        }
+    }
+
+    function videoExportFilename() {
+        return `performance-worm-${new Date().toISOString().replace(/[:.]/g, '-')}.webm`;
+    }
+
+    async function openVideoOutput() {
+        const filename = videoExportFilename();
+        if (window.showSaveFilePicker) {
+            const handle = await window.showSaveFilePicker({
+                suggestedName: filename,
+                types: [{ description: 'WebM video', accept: { 'video/webm': ['.webm'] } }]
+            });
+            const fileWriter = await handle.createWritable();
+            return {
+                mode: 'file',
+                write: bytes => fileWriter.write(bytes),
+                close: () => fileWriter.close(),
+                abort: reason => fileWriter.abort(reason)
+            };
+        }
+
+        const streamSaver = window.streamSaver;
+        if (!streamSaver?.createWriteStream) {
+            throw new Error('StreamSaver.js was not found. Place StreamSaver.js in the Performance Worm directory and reload the application.');
+        }
+        if (!('serviceWorker' in navigator) || !('WritableStream' in window)) {
+            throw new Error('This browser does not provide the Service Worker and Streams features required for streaming downloads.');
+        }
+        // Use the locally distributed StreamSaver MITM page and Service Worker.
+        // Keep these files beside index.html so localhost and GitHub Pages both work.
+        streamSaver.mitm = new URL('./mitm.html', document.baseURI).href;
+        const downloadStream = streamSaver.createWriteStream(filename);
+        const writer = downloadStream.getWriter();
+        return {
+            mode: 'stream',
+            write: bytes => writer.write(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)),
+            close: () => writer.close(),
+            abort: reason => writer.abort(reason)
+        };
+    }
+
+    function ebmlVint(value) {
+        for (let length = 1; length <= 8; length++) {
+            const max = (2 ** (7 * length)) - 2;
+            if (value <= max) {
+                const out = new Uint8Array(length);
+                let n = value;
+                for (let i = length - 1; i >= 0; i--) { out[i] = n & 255; n = Math.floor(n / 256); }
+                out[0] |= 1 << (8 - length);
+                return out;
+            }
+        }
+        throw new Error('WebM element is too large.');
+    }
+
+    function ebmlElement(id, data) {
+        const idBytes = typeof id === 'string' ? Uint8Array.from(id.match(/../g).map(x => parseInt(x, 16))) : id;
+        const body = data instanceof Uint8Array ? data : new Uint8Array(data);
+        const size = ebmlVint(body.length), out = new Uint8Array(idBytes.length + size.length + body.length);
+        out.set(idBytes); out.set(size, idBytes.length); out.set(body, idBytes.length + size.length);
+        return out;
+    }
+
+    function ebmlUint(value) {
+        let length = 1;
+        while (value >= 2 ** (8 * length) && length < 8) length++;
+        const out = new Uint8Array(length), view = new DataView(out.buffer);
+        for (let i = length - 1, n = value; i >= 0; i--, n = Math.floor(n / 256)) out[i] = n & 255;
+        return out;
+    }
+
+    function ebmlFloat(value) {
+        const out = new Uint8Array(8); new DataView(out.buffer).setFloat64(0, value); return out;
+    }
+
+    function ebmlText(value) { return new TextEncoder().encode(value); }
+    function ebmlMaster(id, children) {
+        const length = children.reduce((n, child) => n + child.length, 0), body = new Uint8Array(length);
+        let offset = 0; for (const child of children) { body.set(child, offset); offset += child.length; }
+        return ebmlElement(id, body);
+    }
+
+    function makeOpusHead(channels, inputSampleRate = 48000) {
+        const out = new Uint8Array(19), view = new DataView(out.buffer);
+        out.set(ebmlText('OpusHead'), 0); out[8] = 1; out[9] = channels;
+        view.setUint16(10, 312, true); view.setUint32(12, inputSampleRate, true);
+        view.setInt16(16, 0, true); out[18] = 0;
+        return out;
+    }
+
+    function makeWebMStreamHeader(width, height, videoCodec, audioChannels, audioInputSampleRate = 48000, durationSeconds = 0) {
+        const ebmlHeader = ebmlMaster('1a45dfa3', [
+            ebmlElement('4286', ebmlUint(1)), ebmlElement('42f7', ebmlUint(1)),
+            ebmlElement('42f2', ebmlUint(4)), ebmlElement('42f3', ebmlUint(8)),
+            ebmlElement('4282', ebmlText('webm')), ebmlElement('4287', ebmlUint(4)),
+            ebmlElement('4285', ebmlUint(2))
+        ]);
+        const info = ebmlMaster('1549a966', [
+            ebmlElement('2ad7b1', ebmlUint(1000000)),
+            ebmlElement('4d80', ebmlText('Performance Worm')),
+            ebmlElement('5741', ebmlText('Performance Worm')),
+            ebmlElement('4489', ebmlFloat(durationSeconds * 1000))
+        ]);
+        const videoTrack = ebmlMaster('ae', [
+            ebmlElement('d7', ebmlUint(1)), ebmlElement('73c5', ebmlUint(1)),
+            ebmlElement('83', ebmlUint(1)), ebmlElement('86', ebmlText(videoCodec)),
+            ebmlMaster('e0', [ebmlElement('b0', ebmlUint(width)), ebmlElement('ba', ebmlUint(height))])
+        ]);
+        const audioTrack = audioChannels ? ebmlMaster('ae', [
+            ebmlElement('d7', ebmlUint(2)), ebmlElement('73c5', ebmlUint(2)),
+            ebmlElement('83', ebmlUint(2)), ebmlElement('86', ebmlText('A_OPUS')),
+            ebmlElement('63a2', makeOpusHead(audioChannels, audioInputSampleRate)),
+            ebmlElement('56aa', ebmlUint(6500000)), ebmlElement('56bb', ebmlUint(80000000)),
+            ebmlMaster('e1', [ebmlElement('b5', ebmlFloat(48000)), ebmlElement('9f', ebmlUint(audioChannels))])
+        ]) : null;
+        const tracks = ebmlMaster('1654ae6b', audioTrack ? [videoTrack, audioTrack] : [videoTrack]);
+        // Unknown-size Segment allows clusters to be appended directly to the
+        // destination file without buffering or rewriting the complete file.
+        const unknownSegmentSize = Uint8Array.from([0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        const segmentId = Uint8Array.from([0x18, 0x53, 0x80, 0x67]);
+        const output = new Uint8Array(ebmlHeader.length + segmentId.length + unknownSegmentSize.length + info.length + tracks.length);
+        let offset = 0;
+        for (const part of [ebmlHeader, segmentId, unknownSegmentSize, info, tracks]) { output.set(part, offset); offset += part.length; }
+        return { bytes: output, segmentContentLength: info.length + tracks.length };
+    }
+
+    function makeWebMCluster(packets, clusterTimeMs) {
+        const blocks = [ebmlElement('e7', ebmlUint(clusterTimeMs))];
+        packets.sort((a, b) => a.timestamp - b.timestamp);
+        for (const packet of packets) {
+            const timeMs = Math.max(0, Math.round(packet.timestamp / 1000));
+            const relative = timeMs - clusterTimeMs;
+            if (relative < -32768 || relative > 32767) continue;
+            const track = packet.track, trackVint = ebmlVint(track), payload = packet.data,
+                block = new Uint8Array(trackVint.length + 3 + payload.length);
+            block.set(trackVint, 0);
+            new DataView(block.buffer).setInt16(trackVint.length, relative);
+            block[trackVint.length + 2] = track === 1 && packet.type === 'key' ? 0x80 : 0;
+            block.set(payload, trackVint.length + 3);
+            blocks.push(ebmlElement('a3', block));
+        }
+        return ebmlMaster('1f43b675', blocks);
+    }
+
+    function makeWebMCues(entries) {
+        return ebmlMaster('1c53bb6b', entries.map(entry => ebmlMaster('bb', [
+            ebmlElement('b3', ebmlUint(entry.time)),
+            ebmlMaster('b7', [ebmlElement('f7', ebmlUint(1)), ebmlElement('f1', ebmlUint(entry.position))])
+        ])));
+    }
+
+    function createVideoEncoderWorker() {
+        const source = `
+            let encoder = null;
+            self.onmessage = async event => {
+                const message = event.data;
+                try {
+                    if (message.type === 'init') {
+                        encoder = new VideoEncoder({
+                            output: chunk => {
+                                const data = new ArrayBuffer(chunk.byteLength);
+                                chunk.copyTo(new Uint8Array(data));
+                                self.postMessage({ type: 'packet', timestamp: chunk.timestamp, duration: chunk.duration || 0, key: chunk.type === 'key', data }, [data]);
+                            },
+                            error: error => self.postMessage({ type: 'error', message: error.message || String(error) })
+                        });
+                        encoder.configure(message.config);
+                        self.postMessage({ type: 'ready' });
+                    } else if (message.type === 'frame') {
+                        const frame = message.frame;
+                        try { encoder.encode(frame, { keyFrame: message.keyFrame }); }
+                        finally { frame.close(); }
+                    } else if (message.type === 'flush') {
+                        await encoder.flush();
+                        self.postMessage({ type: 'flushed' });
+                    } else if (message.type === 'close') {
+                        if (encoder && encoder.state !== 'closed') encoder.close();
+                        self.postMessage({ type: 'closed' });
+                    }
+                } catch (error) {
+                    self.postMessage({ type: 'error', message: error.message || String(error) });
+                }
+            };
+        `;
+        const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+        const worker = new Worker(url);
+        return { worker, url };
+    }
+
+    async function resampleAudioBuffer(buffer, sampleRate) {
+        if (buffer.sampleRate === sampleRate) return buffer;
+        const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        if (!Offline) throw new Error('Audio resampling is unavailable in this browser.');
+        const length = Math.ceil(buffer.duration * sampleRate), offline = new Offline(buffer.numberOfChannels, length, sampleRate), source = offline.createBufferSource();
+        source.buffer = buffer; source.connect(offline.destination); source.start(0);
+        return await offline.startRendering();
+    }
+
+    function getFlacSampleRate(bytes) {
+        if (bytes.length < 22 || bytes[0] !== 0x66 || bytes[1] !== 0x4c || bytes[2] !== 0x61 || bytes[3] !== 0x43) return null;
+        // STREAMINFO follows the four-byte metadata block header. Its first
+        // 20 bits of the packed rate/channel/sample-size field hold sample rate.
+        const rate = (bytes[18] << 12) | (bytes[19] << 4) | (bytes[20] >> 4);
+        return rate >= 8000 && rate <= 192000 ? rate : null;
+    }
+
+    async function createVideoAudioEncoder(audioBuffer, sourceSampleRate, bitrate, onPacket) {
+        if (!window.AudioEncoder || !window.AudioData) throw new Error('This browser does not support WebCodecs audio encoding. Disable Include audio or use a compatible browser.');
+        const channels = Math.min(2, Math.max(1, audioBuffer.numberOfChannels));
+        const candidates = [...new Set([audioBuffer.sampleRate, sourceSampleRate || 0, 48000].filter(Boolean))];
+        let sampleRate = null, config = null;
+        for (const candidateRate of candidates) {
+            const candidate = { codec: 'opus', sampleRate: candidateRate, numberOfChannels: channels, bitrate };
+            try { const support = await AudioEncoder.isConfigSupported(candidate); if (support.supported) { sampleRate = candidateRate; config = support.config || candidate; break; } } catch {}
+        }
+        if (!config) throw new Error('The browser does not support Opus audio encoding at the decoded source sample rate or 48 kHz.');
+        const target = audioBuffer.sampleRate === sampleRate ? audioBuffer : await resampleAudioBuffer(audioBuffer, sampleRate);
+        let error = null;
+        const encoder = new AudioEncoder({
+            output: chunk => { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); onPacket({ timestamp: chunk.timestamp, duration: chunk.duration || 20000, data, type: chunk.type, track: 2 }); },
+            error: value => { error = value; }
+        });
+        encoder.configure(config);
+        return { encoder, target, channels, sampleRate, getError: () => error };
+    }
+
+    async function encodeAudioInterval(audioState, startSeconds, endSeconds, offsetSeconds, cancelledCheck) {
+        if (!audioState) return;
+        const { encoder, target, channels, sampleRate } = audioState;
+        const frameSize = Math.round(sampleRate * 0.02);
+        const startFrame = Math.floor(startSeconds * sampleRate), endFrame = Math.min(Math.ceil(endSeconds * sampleRate), Math.ceil(duration * sampleRate));
+        const sourceOffset = Math.floor(Math.max(0, offsetSeconds) * sampleRate);
+        const destinationOffset = Math.floor(Math.max(0, -offsetSeconds) * sampleRate);
+        for (let offset = startFrame; offset < endFrame; offset += frameSize) {
+            if (cancelledCheck()) throw new DOMException('Video export cancelled.', 'AbortError');
+            const count = Math.min(frameSize, endFrame - offset), planar = new Float32Array(channels * count);
+            for (let channel = 0; channel < channels; channel++) {
+                const inputStart = offset - destinationOffset + sourceOffset;
+                const from = Math.max(0, inputStart), to = Math.min(target.length, inputStart + count);
+                if (to > from) planar.set(target.getChannelData(Math.min(channel, target.numberOfChannels - 1)).subarray(from, to), channel * count + (from - inputStart));
+            }
+            const audioData = new AudioData({ format: 'f32-planar', sampleRate, numberOfFrames: count, numberOfChannels: channels, timestamp: Math.round(offset / sampleRate * 1e6), data: planar });
+            encoder.encode(audioData); audioData.close();
+            if (encoder.encodeQueueSize > 8) await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        // Do not flush here: the same Opus encoder must remain continuous across
+        // all one-second muxing intervals. Flush exactly once after the full track.
+        if (audioState.getError()) throw audioState.getError();
+    }
+
+    async function prepareVideoAudio() {
+        if (!audio || !audioReady || !audioUrl) throw new Error('The selected audio is not ready.');
+        const response = await fetch(audioUrl);
+        if (!response.ok) throw new Error('The audio file could not be read.');
+        const bytes = await response.arrayBuffer(), sourceSampleRate = getFlacSampleRate(new Uint8Array(bytes));
+        let context;
+        if (sourceSampleRate) {
+            try { context = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: sourceSampleRate }); }
+            catch { context = null; }
+        }
+        if (!context) context = new (window.AudioContext || window.webkitAudioContext)();
+        try {
+            const buffer = await context.decodeAudioData(bytes.slice(0));
+            return { buffer, sourceSampleRate: sourceSampleRate || buffer.sampleRate };
+        } finally { await context.close(); }
+    }
+
+    async function exportVideo() {
+        if (!series.length) { setVideoExportError('Load tapping and dynamics data before exporting a video.'); return; }
+        if (!window.VideoEncoder || !window.VideoFrame) { setVideoExportError('This browser does not support WebCodecs video encoding. Use a recent desktop version of Firefox, Chrome, or Edge.'); return; }
+        const preset = VIDEO_PRESETS[$('videoPreset').value], fps = Number($('videoFps').value),
+            width = preset?.width, height = preset?.height, totalFrames = Math.max(1, Math.ceil(duration * fps)),
+            includeAudio = $('videoIncludeAudio').checked, compression = $('videoCompression').value;
+        if (!preset || ![24, 30, 60].includes(fps) || !Number.isFinite(duration) || duration <= 0) { setVideoExportError('The video settings or performance duration are invalid.'); return; }
+        if (includeAudio && (!audio || !audioReady)) { setVideoExportError('Audio is no longer available. Disable Include audio or reload the audio file.'); return; }
+
+        // Prefer native direct file writing. Browsers without the File System
+        // Access picker use StreamSaver's streaming download path instead.
+        let outputTarget;
+        try {
+            outputTarget = await openVideoOutput();
+        } catch (error) {
+            if (error.name === 'AbortError') return;
+            setVideoExportError(error.message || 'The video output could not be opened.');
+            return;
+        }
+
+        const output = document.createElement('canvas'); output.width = width; output.height = height;
+        const outputContext = output.getContext('2d', { alpha: true });
+        if (!outputContext) { setVideoExportError('The browser could not create the video canvas.'); return; }
+        const bitrateBase = width >= 2160 ? 18000000 : width >= 1440 || height >= 1080 ? 9000000 : 5000000,
+            bitrateMultiplier = compression === 'low' ? 2 : compression === 'medium' ? 1.5 : 1,
+            videoBitrate = Math.round(bitrateBase * bitrateMultiplier);
+        const settings = { theme: $('videoTheme').value, scale: Number($('videoScale').value) / 100 };
+        const previous = { playhead, wasPlaying: playing, audioTime: audio && Number.isFinite(audio.currentTime) ? audio.currentTime : 0, audioEnded, axisHover };
+        let cancelled = false, videoWorker = null, workerUrl = null, audioState = null, writable = outputTarget, workerError = null;
+        let flushResolver = null, readyResolver = null;
+        let currentVideoPackets = [], audioPackets = [], audioPacketIndex = 0;
+        const workerPacketHandler = event => {
+            const message = event.data;
+            if (message.type === 'packet') currentVideoPackets.push({ timestamp: message.timestamp, duration: message.duration, data: new Uint8Array(message.data), type: message.key ? 'key' : 'delta', track: 1 });
+            else if (message.type === 'ready') readyResolver?.();
+            else if (message.type === 'flushed') flushResolver?.();
+            else if (message.type === 'error') { workerError = new Error(message.message || 'Video worker failed.'); flushResolver?.(); readyResolver?.(); }
+        };
+        activeVideoExport = { cancel: () => { cancelled = true; flushResolver?.(); } };
+        $('videoExportModal').classList.remove('open'); $('videoProgressModal').classList.add('open');
+        $('videoExportAbort').disabled = false; $('videoExportAbort').textContent = 'Cancel'; $('videoProgressError').hidden = true;
+        const startedAt = performance.now(); updateVideoProgress(0, totalFrames, startedAt);
+        try {
+            stopPlayback();
+            const codecCandidates = [{ codec: 'vp09.00.10.08', id: 'V_VP9' }, { codec: 'vp8', id: 'V_VP8' }];
+            let selected = null;
+            for (const candidate of codecCandidates) {
+                const config = { codec: candidate.codec, width, height, bitrate: videoBitrate, framerate: fps, latencyMode: 'quality', bitrateMode: 'variable', alpha: 'discard' };
+                try { const support = await VideoEncoder.isConfigSupported(config); if (support.supported) { selected = { ...candidate, config: support.config || config }; break; } } catch {}
+            }
+            if (!selected) throw new Error('No compatible VP9 or VP8 WebCodecs encoder is available for this resolution.');
+            const workerBundle = createVideoEncoderWorker(); videoWorker = workerBundle.worker; workerUrl = workerBundle.url;
+            videoWorker.onmessage = workerPacketHandler;
+            videoWorker.onerror = event => { workerError = new Error(event.message || 'Video encoding worker failed.'); flushResolver?.(); readyResolver?.(); };
+            const ready = new Promise(resolve => { readyResolver = resolve; });
+            videoWorker.postMessage({ type: 'init', config: selected.config });
+            await ready;
+            if (workerError) throw workerError;
+            if (includeAudio) {
+                setVideoProgressStage('Preparing audio…', startedAt);
+                const audioSource = await prepareVideoAudio();
+                const audioBitrate = compression === 'high' ? 160000 : compression === 'medium' ? 256000 : 320000;
+                audioState = await createVideoAudioEncoder(audioSource.buffer, audioSource.sourceSampleRate, audioBitrate, packet => audioPackets.push(packet));
+                setVideoProgressStage('Encoding audio…', startedAt);
+                await encodeAudioInterval(audioState, 0, duration, playbackOffsetMs / 1000, () => cancelled);
+                await audioState.encoder.flush();
+                if (audioState.getError()) throw audioState.getError();
+                audioPackets.sort((a, b) => a.timestamp - b.timestamp);
+            }
+            const webmHeader = makeWebMStreamHeader(width, height, selected.id, audioState?.channels || 0, audioState?.sampleRate || 48000, duration);
+            await writable.write(webmHeader.bytes);
+
+            const segmentCount = Math.ceil(duration), frameInterval = 1 / fps;
+            let renderedFrames = 0, writtenClusterBytes = 0;
+            const cuePoints = [];
+            for (let segment = 0; segment < segmentCount; segment++) {
+                if (cancelled) throw new DOMException('Video export cancelled.', 'AbortError');
+                const segmentStart = segment, segmentEnd = Math.min(duration, segment + 1), segmentStartMs = segment * 1000;
+                currentVideoPackets = [];
+                const firstFrame = Math.ceil(segmentStart * fps - 1e-7), lastFrame = Math.min(totalFrames, Math.ceil(segmentEnd * fps - 1e-7));
+                for (let frame = firstFrame; frame < lastFrame; frame++) {
+                    if (cancelled) throw new DOMException('Video export cancelled.', 'AbortError');
+                    if (workerError) throw workerError;
+                    const timestamp = Math.min(duration, frame * frameInterval), timestampUs = Math.round(timestamp * 1e6), frameDurationUs = Math.round(1e6 / fps);
+                    renderVideoFrame(output, outputContext, width, height, timestamp, settings, { lastTime: timestamp });
+                    const videoFrame = new VideoFrame(output, { timestamp: timestampUs, duration: frameDurationUs });
+                    videoWorker.postMessage({ type: 'frame', frame: videoFrame, keyFrame: frame === 0 || frame % (fps * 2) === 0 }, [videoFrame]);
+                    renderedFrames++;
+                    updateVideoProgress(renderedFrames, totalFrames, startedAt);
+                }
+                const flushed = new Promise(resolve => { flushResolver = resolve; });
+                videoWorker.postMessage({ type: 'flush' });
+                await flushed; flushResolver = null;
+                if (workerError) throw workerError;
+                if (cancelled) throw new DOMException('Video export cancelled.', 'AbortError');
+                const segmentStartUs = segmentStart * 1e6, segmentEndUs = segmentEnd * 1e6;
+                const segmentAudioPackets = [];
+                while (audioPacketIndex < audioPackets.length && audioPackets[audioPacketIndex].timestamp < segmentEndUs) {
+                    const packet = audioPackets[audioPacketIndex++];
+                    if (packet.timestamp >= segmentStartUs || segment === 0) segmentAudioPackets.push(packet);
+                }
+                const packets = [...currentVideoPackets, ...segmentAudioPackets];
+                if (packets.length) {
+                    const cluster = makeWebMCluster(packets, segmentStartMs);
+                    const keyframe = packets.find(packet => packet.track === 1 && packet.type === 'key');
+                    if (keyframe) cuePoints.push({ time: Math.max(0, Math.round(keyframe.timestamp / 1000)), position: webmHeader.segmentContentLength + writtenClusterBytes });
+                    await writable.write(cluster);
+                    writtenClusterBytes += cluster.length;
+                }
+            }
+            if (cuePoints.length) await writable.write(makeWebMCues(cuePoints));
+            if (audioState) {
+                if (audioState.encoder.state !== 'closed') audioState.encoder.close();
+                if (audioState.getError()) throw audioState.getError();
+            }
+            if (cancelled) throw new DOMException('Video export cancelled.', 'AbortError');
+            setVideoProgressStage('Finalizing WebM file…', startedAt);
+            videoWorker.postMessage({ type: 'close' });
+            await writable.close(); writable = null;
+            completeVideoProgress(startedAt);
+            $('videoProgressModal').classList.remove('open');
+            message(`Video ${outputTarget.mode === 'file' ? 'saved' : 'download started'}: ${width} × ${height}, ${fps} FPS.`);
+        } catch (error) {
+            try { if (writable) { await writable.abort(error); writable = null; } } catch {}
+            if (error.name === 'AbortError' || cancelled) { $('videoProgressModal').classList.remove('open'); message('Video export cancelled.'); }
+            else { console.error('Video export failed:', error); $('videoProgressError').textContent = error.message || 'Video export failed.'; $('videoProgressError').hidden = false; $('videoExportAbort').textContent = 'Close'; }
+        } finally {
+            try { if (audioState?.encoder && audioState.encoder.state !== 'closed') audioState.encoder.close(); } catch {}
+            try { videoWorker?.terminate(); } catch {}
+            if (workerUrl) URL.revokeObjectURL(workerUrl);
+            playhead = previous.playhead; audioEnded = previous.audioEnded;
+            if (audio && Number.isFinite(previous.audioTime)) { try { audio.currentTime = Math.min(previous.audioTime, Number.isFinite(audio.duration) ? audio.duration : previous.audioTime); } catch {} }
+            $('scrub').value = duration ? playhead / duration * 1000 : 0; updateClock(); draw();
+            activeVideoExport = null; if (previous.wasPlaying) togglePlay();
+        }
     }
 
     function crc32(bytes) {
@@ -2208,6 +2831,19 @@
     }
 
     $('exportImageBtn').addEventListener('click', openExportDialog);
+    $('exportVideoBtn').addEventListener('click', openVideoExportDialog);
+    $('videoExportClose').addEventListener('click', closeVideoExportDialog);
+    $('videoExportCancel').addEventListener('click', closeVideoExportDialog);
+    $('videoExportModal').addEventListener('click', event => { if (event.target === $('videoExportModal')) closeVideoExportDialog(); });
+    $('videoScale').addEventListener('input', () => { $('videoScaleValue').textContent = `${$('videoScale').value}%`; saveVideoExportSettings(); });
+    ['videoPreset', 'videoFps', 'videoCompression', 'videoTheme', 'videoIncludeAudio'].forEach(id => {
+        $(id).addEventListener('change', saveVideoExportSettings);
+    });
+    $('videoExportForm').addEventListener('submit', event => { event.preventDefault(); setVideoExportError(); exportVideo(); });
+    $('videoExportAbort').addEventListener('click', () => {
+        if ($('videoExportAbort').textContent === 'Close') { $('videoProgressModal').classList.remove('open'); return; }
+        if (activeVideoExport) { $('videoExportAbort').disabled = true; $('videoExportAbort').textContent = 'Cancelling…'; activeVideoExport.cancel(); }
+    });
     $('exportClose').addEventListener('click', closeExportDialog);
     $('exportCancel').addEventListener('click', closeExportDialog);
     exportModal.addEventListener('click', event => {
@@ -2275,11 +2911,13 @@
             status.textContent = f.name;
             $('playbackOffset').removeAttribute('disabled');
             $('playbackOffsetReset').removeAttribute('disabled');
+            updateStatistics();
             message('Audio loaded and ready for playback.');
         };
         const markFailed = () => {
             if (audio !== media) return;
             audioReady = false;
+            updateStatistics();
             status.classList.remove('loading');
             status.classList.add('failed');
             status.textContent = `Audio load failed · ${f.name}`;
@@ -2348,8 +2986,17 @@
     }
 
     function commitDataFile(kind, file, data) {
+        let detectionNotice = '';
         if (kind === 'timing') {
             timing = data;
+            if (axisModes.tempo === 'auto') {
+                const detection = data._detection || inferStatisticalUnit(data);
+                applyTempoUnit(detection.value);
+                const unit = TEMPO_UNITS.find(item => Math.abs(item.value - detection.value) < 1e-9);
+                detectionNotice = ` Tempo unit: ${unit ? unit.name : 'quarter note'} (${detection.source}).`;
+            } else {
+                applyTempoUnit(+ $('tapValue').value);
+            }
             $('timingName').textContent = file.name;
             $('timingName').classList.remove('missing')
         } else {
@@ -2360,8 +3007,8 @@
         playhead = 0;
         rebuild(true);
         updateExportButtonState();
-        message(kind === 'timing' ? `Loaded ${data.length} tapping observations.` :
-            `Loaded ${data.length.toLocaleString()} dynamics samples.`);
+        message((kind === 'timing' ? `Loaded ${data.length} tapping observations.` :
+            `Loaded ${data.length.toLocaleString()} dynamics samples.`) + detectionNotice);
     }
     $('mismatchCancel').addEventListener('click', () => {
         $('mismatchModal').classList.remove('open');
@@ -2418,4 +3065,5 @@
     window.addEventListener('resize', resize);
     resize();
     updateClock();
+    updateStatistics();
 })();

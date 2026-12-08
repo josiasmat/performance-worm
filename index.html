@@ -46,18 +46,6 @@
               aria-pressed="false">3D</button></div>
         </section>
         <section class="sidebar-section">
-          <h2>TEMPO AXIS UNIT</h2>
-          <div class="control select-control"><select id="tapValue">
-              <option value="0">Seconds - IOI</option>
-              <option value="4">BPM - Whole note</option>
-              <option value="2">BPM - Half note</option>
-              <option value="1" selected>BPM - Quarter note</option>
-              <option value="0.5">BPM - Eighth note</option>
-              <option value="0.25">BPM - 16th note</option>
-              <option value="0.125">BPM - 32th note</option>
-            </select></div>
-        </section>
-        <section class="sidebar-section">
           <div class="section-heading"><h2>SMOOTHING</h2><button id="smoothingSync" class="section-action" type="button" aria-pressed="false" title="Synchronize tempo and dynamics smoothing">Sync</button></div>
           <div class="control range-control"><div class="range-label-row"><label
               for="smoothTempo">Tempo</label><button id="tempoDeviation" class="dev-toggle" type="button"
@@ -69,15 +57,6 @@
               aria-pressed="false" title="Show dynamics smoothing deviation">Δ</button></div><input id="smoothDyn" type="range"
               min="0" max="8" step="0.1" value="1.2"><output
               id="smoothDynVal">1.2 s</output></div>
-          <div class="control range-control hybrid-balance-control" id="hybridMixControl">
-            <div class="hybrid-balance-labels" aria-hidden="true">
-              <span id="gaussianMixLabel">80% Gaussian</span>
-              <span class="hybrid-balance-title">Filter balance</span>
-              <span id="quadraticMixLabel">Quadratic 20%</span>
-            </div>
-            <input id="hybridMix" type="range" min="0" max="100" step="5" value="20"
-              aria-label="Filter balance: percentage of Quadratic (Savitzky-Golay) smoothing">
-          </div>
         </section>
         <section class="sidebar-section">
           <h2>APPEARANCE</h2>
@@ -131,10 +110,6 @@
           <input disabled id="playbackOffset" class="playback-offset-slider" type="range"
             min="-3" max="3" step="0.01" value="0">
         </section>
-        <section class="sidebar-section export-section">
-          <h2>EXPORT</h2>
-          <button id="exportImageBtn" class="export-image-button" type="button">Export image</button>
-        </section>
         <section class="sidebar-section theme-section">
           <h2>THEME</h2>
           <div class="theme-controls">
@@ -149,6 +124,24 @@
                 <input id="highContrast" type="checkbox">High contrast
               </label></span>
           </div>
+        </section>
+        <section class="sidebar-section statistics-section">
+          <h2>STATISTICS</h2>
+          <div class="statistics-list" aria-live="polite">
+            <div><span>Tapping observations</span><output id="statTapping">—</output></div>
+            <div><span>Dynamics samples</span><output id="statDynamics">—</output></div>
+            <div><span>Aligned points</span><output id="statAligned">—</output></div>
+            <div><span>Tempo range</span><output id="statTempoRange">—</output></div>
+            <div><span>Tempo average</span><output id="statTempoAverage">—</output></div>
+            <div><span>Dynamics range</span><output id="statDynamicsRange">—</output></div>
+            <div><span>Dynamics average</span><output id="statDynamicsAverage">—</output></div>
+            <div><span>Audio</span><output id="statAudio">Not loaded</output></div>
+          </div>
+        </section>
+        <section class="sidebar-section export-section">
+          <h2>EXPORT</h2>
+          <button id="exportImageBtn" class="export-image-button" type="button">Export image</button>
+          <button id="exportVideoBtn" class="export-image-button" type="button">Export video</button>
         </section>
       </div>
     </aside>
@@ -184,6 +177,16 @@
           <div class="axis-fields"><label>Minimum<input id="tempoMin"
                 type="number" min="0" step="any"></label><label>Maximum<input
                 id="tempoMax" type="number" step="any"></label></div>
+          <div class="tempo-unit-control"><label for="tapValue">Tempo unit</label><div class="control select-control"><select id="tapValue">
+              <option value="0">Seconds - IOI</option>
+              <option value="4">BPM - Whole note</option>
+              <option value="2">BPM - Half note</option>
+              <option value="1" selected>BPM - Quarter note</option>
+              <option value="0.3333333333333333">BPM - Eighth-note triplet</option>
+              <option value="0.5">BPM - Eighth note</option>
+              <option value="0.25">BPM - 16th note</option>
+              <option value="0.125">BPM - 32th note</option>
+            </select></div></div>
         </section>
         <section class="axis-popover" id="dynamicsPopover"
           aria-label="Dynamics axis settings">
@@ -199,11 +202,11 @@
       </section>
       <footer class="footer">
         <div class="playgroup"><button class="play" id="playBtn"
-            aria-label="Play" title="Play">▶</button><span class="time"
-            id="clock">00:00.0 / 00:00.0</span></div>
+            aria-label="Play" title="Play">▶</button><span class="time current-time"
+            id="clock">00:00.0</span></div>
         <input class="scrub" id="scrub" type="range" min="0" max="1000"
           value="0" aria-label="Playback position">
-        <div class="meta" id="pointCount">Waiting for data</div>
+        <span class="time total-time" id="totalTime">00:00.0</span>
       </footer>
     </main>
   </div>
@@ -266,10 +269,71 @@
       </div>
     </form>
   </div>
+  <div class="modal-backdrop export-backdrop" id="videoExportModal" role="dialog"
+    aria-modal="true" aria-labelledby="videoExportTitle">
+    <form class="modal export-modal" id="videoExportForm">
+      <div class="export-modal-heading">
+        <h2 id="videoExportTitle">Export video</h2>
+        <button class="export-close" id="videoExportClose" type="button"
+          aria-label="Close video export dialog" title="Close">×</button>
+      </div>
+      <label class="export-field">Preset
+        <select id="videoPreset">
+          <option value="720sq">720p, Square (720 × 720)</option>
+          <option value="72043">720p, Landscape (960 × 720)</option>
+          <option value="1080sq" selected>1080p, Square (1080 × 1080)</option>
+          <option value="108043">1080p, Landscape (1440 × 1080)</option>
+          <option value="2160sq">4K, Square (2160 × 2160)</option>
+          <option value="216043">4K, Landscape (2880 × 2160)</option>
+        </select>
+      </label>
+      <label class="export-field">Frame rate
+        <select id="videoFps">
+          <option value="24">24 FPS</option>
+          <option value="30" selected>30 FPS</option>
+          <option value="60">60 FPS</option>
+        </select>
+      </label>
+      <label class="export-field">Compression level
+        <select id="videoCompression">
+          <option value="high" selected>High compression (low quality)</option>
+          <option value="medium">Medium compression (medium quality)</option>
+          <option value="low">Low compression (high quality)</option>
+        </select>
+      </label>
+      <label class="export-scale-field" for="videoScale">
+        <span>Element scale <output id="videoScaleValue" for="videoScale">100%</output></span>
+        <input id="videoScale" type="range" min="50" max="300" step="25" value="100">
+      </label>
+      <label class="export-field">Theme
+        <select id="videoTheme"><option value="dark">Dark</option><option value="light">Light</option></select>
+      </label>
+      <label class="export-check-row" for="videoIncludeAudio">
+        <input id="videoIncludeAudio" type="checkbox">Include audio
+      </label>
+      <p class="export-error" id="videoExportError" role="alert" hidden></p>
+      <div class="modal-actions export-actions">
+        <button id="videoExportCancel" type="button">Cancel</button>
+        <button class="primary" id="videoExportConfirm" type="submit">Export</button>
+      </div>
+    </form>
+  </div>
+  <div class="modal-backdrop export-backdrop" id="videoProgressModal" role="dialog"
+    aria-modal="true" aria-labelledby="videoProgressTitle">
+    <div class="modal video-progress-modal">
+      <h2 id="videoProgressTitle">Rendering video</h2>
+      <div class="video-progress-heading"><span id="videoProgressPercent">0%</span><span id="videoProgressFrames">0 / 0 frames</span></div>
+      <div class="video-progress-track" id="videoProgressTrack"><div id="videoProgressBar"></div></div>
+      <div class="video-progress-meta"><span id="videoProgressElapsed">Elapsed: 00:00</span><span id="videoProgressRemaining">Remaining: estimating…</span></div>
+      <p class="export-error" id="videoProgressError" role="alert" hidden></p>
+      <div class="modal-actions"><button id="videoExportAbort" type="button">Cancel</button></div>
+    </div>
+  </div>
   <input id="timingFile" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain"
     hidden>
   <input id="dynamicsFile" type="file"
     accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>
+  <script src="./StreamSaver.js" defer></script>
   <script src="./script.js" defer></script>
 </body>
 
