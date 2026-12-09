@@ -62,8 +62,8 @@
           <h2>APPEARANCE</h2>
           <div class="control range-control point-size-control"><label
               for="pointSize">Data point size</label><input id="pointSize"
-              type="range" min="5.0" max="30.0" step="0.2" value="10.0"><output
-              id="pointSizeVal">5.0</output></div>
+              type="range" min="5.0" max="30.0" step="0.2" value="15.0"><output
+              id="pointSizeVal">15.0</output></div>
           <div class="control-row">
             <span class="control-label">Plot:</span>
             <div class="control inline-control">
@@ -73,7 +73,7 @@
               <label><input id="connectPoints" type="checkbox"
                 aria-label="Connect data points">Lines</label></div>
             <div class="control inline-control"><label for="pointColor">Color:
-                </label><input id="pointColor" type="color" value="#e35d52"
+                </label><input id="pointColor" type="color" value="#f21c1c"
                 aria-label="Point color"></div>
           </div>
           <div class="control decay-types" aria-label="Decay types">
@@ -92,8 +92,8 @@
           <div class="control decay-level-control">
             <span class="control-label">Decay level:</span>
             <div class="decay-level-switch" role="group" aria-label="Decay level">
-              <button type="button" data-decay-level="strong" aria-pressed="true">Strong</button>
-              <button type="button" data-decay-level="medium" aria-pressed="false">Medium</button>
+              <button type="button" data-decay-level="strong" aria-pressed="false">Strong</button>
+              <button type="button" data-decay-level="medium" aria-pressed="true">Medium</button>
               <button type="button" data-decay-level="weak" aria-pressed="false">Weak</button>
             </div>
             <input id="decayLevel" type="hidden" value="strong">

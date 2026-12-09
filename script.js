@@ -96,7 +96,7 @@
             strong: 0.75,
             medium: 0.45,
             weak:   0.15
-        })[$('decayLevel').value] || 0.7;
+        })[$('decayLevel').value] || 0.45;
     }
 
     function updateDecayLevelSwitch() {
@@ -108,20 +108,25 @@
     }
 
     function restorePreferences() {
+        const default_theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        const theme = readStore(safeStore('localStorage'), 'pw.theme', default_theme) === 'light' ? 'light' : 'dark';
+        const highcontrast = readStore(safeStore('localStorage'), 'pw.highContrast', 'false') === 'true';
+        applyTheme(theme, false);
+        applyHighContrast(highcontrast, false);
         $('smoothTempo').value = readStore(safeStore('sessionStorage'), 'pw.smoothTempo', '1.2');
         $('smoothDyn').value = readStore(safeStore('sessionStorage'), 'pw.smoothDyn', '1.2');
         const savedMode = readStore(safeStore('sessionStorage'), 'pw.mode', '2d');
         mode = savedMode === '3d' ? '3d' : '2d';
         $('pointSize').value = Math.max(5, Math.min(30, Number(readStore(safeStore('localStorage'), 'pw.pointSize',
-            '5')) || 5));
+            '15')) || 15));
         $('pointSizeVal').textContent = Number($('pointSize').value).toFixed(1);
         $('decaySize').checked = readStore(safeStore('localStorage'), 'pw.decaySize', 'true') === 'true';
-        $('decayOpacity').checked = readStore(safeStore('localStorage'), 'pw.decayOpacity', 'true') === 'true';
+        $('decayOpacity').checked = readStore(safeStore('localStorage'), 'pw.decayOpacity', 'false') === 'true';
         $('decaySaturation').checked = readStore(safeStore('localStorage'), 'pw.decaySaturation', 'false') ===
             'true';
         $('decayLevel').value = ['strong', 'medium', 'weak'].includes(
-            readStore(safeStore('localStorage'), 'pw.decayLevel', 'strong'))
-            ? readStore(safeStore('localStorage'), 'pw.decayLevel', 'strong') : 'strong';
+            readStore(safeStore('localStorage'), 'pw.decayLevel', 'medium'))
+            ? readStore(safeStore('localStorage'), 'pw.decayLevel', 'medium') : 'medium';
         updateDecayLevelSwitch();
         $('dataPointBorders').checked = readStore(safeStore('localStorage'), 'pw.dataPointBorders', 'true') ===
             'true';
@@ -136,10 +141,7 @@
         $('playbackOffset').value = playbackOffsetMs === 0 ? 0 :
             Math.sign(playbackOffsetMs) * Math.log10(Math.abs(playbackOffsetMs));
         $('playbackOffsetVal').textContent = `${playbackOffsetMs} ms`;
-        $('pointColor').value = readStore(safeStore('localStorage'), 'pw.pointColor', '#e35d52');
-        const theme = readStore(safeStore('localStorage'), 'pw.theme', 'dark') === 'light' ? 'light' : 'dark';
-        applyTheme(theme, false);
-        applyHighContrast(readStore(safeStore('localStorage'), 'pw.highContrast', 'false') === 'true', false);
+        $('pointColor').value = readStore(safeStore('localStorage'), 'pw.pointColor', '#f21c1c');
         $('smoothTempoVal').textContent = Number($('smoothTempo').value).toFixed(1) + ' s';
         $('smoothDynVal').textContent = Number($('smoothDyn').value).toFixed(1) + ' s';
         $('mode2d').classList.toggle('active', mode === '2d');
