@@ -560,8 +560,43 @@ button[disabled] {
     line-height: 1;
 }
 
-.sidebar-content {
+.sidebar-scroll-container {
+    position: relative;
     flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.sidebar-scroll-container::before,
+.sidebar-scroll-container::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 22px;
+    z-index: 2;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 160ms ease;
+}
+
+.sidebar-scroll-container::before {
+    top: 0;
+    background: linear-gradient(to bottom, var(--panel) 0%, transparent 100%);
+}
+
+.sidebar-scroll-container::after {
+    bottom: 0;
+    background: linear-gradient(to top, var(--panel) 0%, transparent 100%);
+}
+
+.sidebar-scroll-container.has-scroll-top::before,
+.sidebar-scroll-container.has-scroll-bottom::after {
+    opacity: 1;
+}
+
+.sidebar-content {
+    height: 100%;
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
@@ -925,10 +960,6 @@ button[disabled] {
     border-radius: 7px;
     font-size: 12px
 }
-
-/* .theme-section {
-    padding-bottom: 10px
-} */
 
 .theme-section .mode {
     align-self: flex-start;
@@ -1487,3 +1518,11 @@ button[disabled] {
 }
 .video-progress-meta { margin-top: 10px; }
 .video-progress-meta > span:last-child { text-align: right; }
+
+
+@media (prefers-reduced-motion: reduce) {
+    .sidebar-scroll-container::before,
+    .sidebar-scroll-container::after {
+        transition: none;
+    }
+}

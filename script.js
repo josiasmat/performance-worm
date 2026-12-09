@@ -1697,6 +1697,16 @@
         return axisRangeDrag.selectedLimit === 'min' ? range.min : range.max;
     }
 
+    function isPointerInsideCanvas(event) {
+        const rect = canvas.getBoundingClientRect();
+        return (
+            event.clientX >= rect.left &&
+            event.clientX <= rect.right &&
+            event.clientY >= rect.top &&
+            event.clientY <= rect.bottom
+        );
+    }
+
     function beginAxisRangeDrag(axis, selectionValue, referenceValue, e) {
         if (mode !== '2d' || !Number.isFinite(selectionValue) || !Number.isFinite(referenceValue)) return;
         const current = bounds(),
@@ -1812,6 +1822,7 @@
         syncAxisInputs();
         draw();
     }
+    
     axisLabelLayer.addEventListener('pointerup', finishAxisRangeDrag);
     axisLabelLayer.addEventListener('pointercancel', finishAxisRangeDrag);
     axisLabelLayer.addEventListener('pointerleave', e => {
@@ -1841,10 +1852,18 @@
             hideCoordinateGuides();
         }
     });
-    canvas.addEventListener('pointerleave', () => {
-        if (!axisRangeDrag) hideCoordinateGuides();
-        if (mode === '2d' && !axisRangeDrag) canvas.style.cursor = 'default';
-    });
+
+    function pointerOutOfCanvasHandler(event) {
+        if (!isPointerInsideCanvas(event)) {
+            if (!axisRangeDrag) hideCoordinateGuides();
+            if (mode === '2d' && !axisRangeDrag) canvas.style.cursor = 'default';
+        }
+    }
+    canvas.addEventListener('pointerleave', pointerOutOfCanvasHandler);
+    window.addEventListener('pointerleave', pointerOutOfCanvasHandler);
+    $('stage').addEventListener('pointerleave', pointerOutOfCanvasHandler);
+    $('sidebar').addEventListener('pointerenter', pointerOutOfCanvasHandler);
+
     canvas.addEventListener('click', e => {
         const r = canvas.getBoundingClientRect(),
             x = e.clientX - r.left,
@@ -1985,6 +2004,41 @@
     bindDeviationToggle('tempoDeviation', 'pw.tempoDeviation');
     bindDeviationToggle('dynamicsDeviation', 'pw.dynamicsDeviation');
     const app = $('app');
+    const sidebarScrollContainer = $('sidebarScrollContainer');
+    const sidebarContent = $('sidebarContent');
+
+    function updateSidebarScrollShadows() {
+        if (!sidebarScrollContainer || !sidebarContent) return;
+
+        const atTop = sidebarContent.scrollTop <= 1;
+        const atBottom = sidebarContent.scrollTop + sidebarContent.clientHeight >=
+            sidebarContent.scrollHeight - 1;
+
+        sidebarScrollContainer.classList.toggle('has-scroll-top', !atTop);
+        sidebarScrollContainer.classList.toggle('has-scroll-bottom', !atBottom);
+    }
+
+    sidebarContent.addEventListener('scroll', updateSidebarScrollShadows, {
+        passive: true
+    });
+    window.addEventListener('resize', updateSidebarScrollShadows);
+
+    // Recalculate when the sidebar's available height or its content changes.
+    if ('ResizeObserver' in window) {
+        const sidebarResizeObserver = new ResizeObserver(updateSidebarScrollShadows);
+        sidebarResizeObserver.observe(sidebarScrollContainer);
+        sidebarResizeObserver.observe(sidebarContent);
+    }
+    if ('MutationObserver' in window) {
+        const sidebarMutationObserver = new MutationObserver(updateSidebarScrollShadows);
+        sidebarMutationObserver.observe(sidebarContent, {
+            childList: true,
+            subtree: true,
+            characterData: true
+        });
+    }
+    requestAnimationFrame(updateSidebarScrollShadows);
+
     const sidebarIsMobile = () => window.matchMedia('(max-width:760px)').matches;
 
     function refreshLayout() {
