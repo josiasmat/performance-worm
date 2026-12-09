@@ -139,7 +139,7 @@
         playbackOffsetMs = Math.max(-1000, Math.min(1000, Number(readStore(safeStore('localStorage'),
             'pw.playbackOffsetMs', '0')) || 0));
         $('playbackOffset').value = playbackOffsetMs === 0 ? 0 :
-            Math.sign(playbackOffsetMs) * Math.log10(Math.abs(playbackOffsetMs));
+            Math.sign(playbackOffsetMs) * Math.log2(Math.abs(playbackOffsetMs));
         $('playbackOffsetVal').textContent = `${playbackOffsetMs} ms`;
         $('pointColor').value = readStore(safeStore('localStorage'), 'pw.pointColor', '#f21c1c');
         $('smoothTempoVal').textContent = Number($('smoothTempo').value).toFixed(1) + ' s';
@@ -269,7 +269,91 @@
         timing = timing.map(p => ({ ...p, bpm: rhythmicValue === 0 ? p.dt : 60 / p.dt * rhythmicValue }));
     }
 
+    function isSvlDocument(text) {
+        return /^\s*(?:<\?xml[\s\S]*?\?>\s*)?(?:<!DOCTYPE[\s\S]*?>\s*)?<sv(?:\s|>)/i.test(text);
+    }
+
+    function parseSvlPoints(text, kind) {
+        if (typeof DOMParser === 'undefined') {
+            throw Error('SVL import requires a browser with XML parsing support.');
+        }
+        const xml = new DOMParser().parseFromString(text, 'application/xml');
+        if (xml.querySelector('parsererror') || xml.documentElement?.tagName !== 'sv') {
+            throw Error('The selected file is not a valid Sonic Visualiser SVL annotation file.');
+        }
+
+        const models = [...xml.querySelectorAll('data > model')];
+        const datasets = [...xml.querySelectorAll('data > dataset')];
+        const candidates = [];
+
+        for (const model of models) {
+            const sampleRate = Number(model.getAttribute('sampleRate'));
+            const datasetId = model.getAttribute('dataset');
+            const dataset = datasets.find(item => item.getAttribute('id') === datasetId);
+            if (!dataset || !Number.isFinite(sampleRate) || sampleRate <= 0) continue;
+
+            const points = [...dataset.querySelectorAll('point')].map(point => {
+                const frame = Number(point.getAttribute('frame'));
+                const rawValue = point.getAttribute('value');
+                const value = rawValue === null || rawValue.trim() === '' ? null : Number(rawValue);
+                return {
+                    frame,
+                    t: frame / sampleRate,
+                    value,
+                    label: point.getAttribute('label') || ''
+                };
+            }).filter(point =>
+                Number.isFinite(point.frame) && point.frame >= 0 &&
+                Number.isFinite(point.t) &&
+                (kind === 'timing'
+                    ? point.value === null
+                    : point.value !== null && Number.isFinite(point.value))
+            ).sort((a, b) => a.frame - b.frame);
+
+            if (points.length < 2) continue;
+            const dimensions = Number(model.getAttribute('dimensions') || dataset.getAttribute('dimensions'));
+            const dimensionMatch = kind === 'timing' ? dimensions === 1 : dimensions >= 2;
+            candidates.push({ points, sampleRate, dimensionMatch });
+        }
+
+        candidates.sort((a, b) => Number(b.dimensionMatch) - Number(a.dimensionMatch));
+        if (!candidates.length) {
+            throw Error(kind === 'timing'
+                ? 'No tapping/time-instant annotation layer with at least two points was found in this SVL file.'
+                : 'No dynamics annotation layer with numeric point values was found in this SVL file.');
+        }
+        return candidates[0].points;
+    }
+
+    function readSvlTiming(text) {
+        const source = parseSvlPoints(text, 'timing');
+        const points = [];
+        for (const point of source) {
+            if (points.length && point.t <= points[points.length - 1].t) continue;
+            points.push({ t: point.t, label: point.label || null });
+        }
+        if (points.length < 2) throw Error('The SVL tapping layer must contain at least two distinct time instants.');
+
+        const result = points.map((point, index) => {
+            let dt;
+            if (index === 0) dt = points[1].t - point.t;
+            else if (index === points.length - 1) dt = point.t - points[index - 1].t;
+            else dt = (points[index + 1].t - points[index - 1].t) / 2;
+            return { ...point, dt, bpm: 60 / dt };
+        }).filter(point => point.dt > 0 && Number.isFinite(point.dt));
+        result._detection = detectTempoUnit(result);
+        return result;
+    }
+
+    function readSvlDynamics(text) {
+        const source = parseSvlPoints(text, 'dynamics');
+        const points = source.map(point => ({ t: point.t, v: point.value }));
+        if (points.length < 2) throw Error('The SVL dynamics layer must contain at least two numeric samples.');
+        return points;
+    }
+
     function readTiming(text) {
+        if (isSvlDocument(text)) return readSvlTiming(text);
         const rows = parseRows(text);
         if (rows.length < 2) throw Error('At least two tapping timestamps are required.');
         // Select the numeric column that behaves most like an increasing time axis.
@@ -322,6 +406,7 @@
     }
 
     function readDynamics(text) {
+        if (isSvlDocument(text)) return readSvlDynamics(text);
         const vals = firstNumbers(parseRows(text), 2).map(a => ({
             t: a[0],
             v: a[1]
@@ -1869,8 +1954,8 @@
         const sliderValue = Number($('playbackOffset').value) || 0;
         playbackOffsetMs = Math.max(-1000, Math.min(1000, Math.round(
             sliderValue == 0 ? 0 :
-            sliderValue > 0 ? Math.pow(10, sliderValue) : 
-            -Math.pow(10, -sliderValue)
+            sliderValue > 0 ? Math.pow(2, sliderValue) : 
+            -Math.pow(2, -sliderValue)
         )));
         $('playbackOffsetVal').textContent = `${playbackOffsetMs} ms`;
         writeStore(safeStore('localStorage'), 'pw.playbackOffsetMs', playbackOffsetMs);

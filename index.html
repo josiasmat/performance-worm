@@ -23,12 +23,12 @@
           <h2>DATA</h2>
           <div class="upload">
             <div class="dropzone" data-drop="timing"><button id="timingBtn">Load
-                tapping CSV</button><span class="file-status missing"
+                tapping data</button><span class="file-status missing"
                 id="timingName">Drop or select file</span></div>
           </div>
           <div class="upload">
             <div class="dropzone" data-drop="dynamics"><button
-                id="dynamicsBtn">Load dynamics CSV</button><span
+                id="dynamicsBtn">Load dynamics data</button><span
                 class="file-status missing" id="dynamicsName">Drop or select
                 file</span></div>
           </div>
@@ -108,7 +108,7 @@
               aria-label="Reset playback offset" title="Reset playback offset">↶</button>
           </div>
           <input disabled id="playbackOffset" class="playback-offset-slider" type="range"
-            min="-3" max="3" step="0.01" value="0">
+            min="-9.966" max="9.966" step="0.01" value="0">
         </section>
         <section class="sidebar-section theme-section">
           <h2>THEME</h2>
@@ -329,10 +329,10 @@
       <div class="modal-actions"><button id="videoExportAbort" type="button">Cancel</button></div>
     </div>
   </div>
-  <input id="timingFile" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain"
+  <input id="timingFile" type="file" accept=".csv,.txt,.tsv,.svl,text/csv,text/plain,application/xml,text/xml"
     hidden>
   <input id="dynamicsFile" type="file"
-    accept=".csv,.txt,.tsv,text/csv,text/plain" hidden>
+    accept=".csv,.txt,.tsv,.svl,text/csv,text/plain,application/xml,text/xml" hidden>
   <script src="./StreamSaver.js" defer></script>
   <script src="./script.js" defer></script>
 </body>
