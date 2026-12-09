@@ -91,12 +91,12 @@
         if (persist) writeStore(safeStore('localStorage'), 'pw.highContrast', enabled);
     }
 
-    function getDecayBase() {
+    function getDecayMixFactor() {
         return ({
-            strong: 0.02,
-            medium: 0.1,
-            weak: 0.3
-        })[$('decayLevel').value] || 0.02;
+            strong: 0.75,
+            medium: 0.45,
+            weak:   0.15
+        })[$('decayLevel').value] || 0.7;
     }
 
     function updateDecayLevelSwitch() {
@@ -728,7 +728,7 @@
             decaySize: $('decaySize').checked,
             decayOpacity: $('decayOpacity').checked,
             decaySaturation: $('decaySaturation').checked,
-            decayBase: getDecayBase(),
+            decayMixFactor: getDecayMixFactor(),
             dataPointBorders: $('dataPointBorders').checked,
             tempoDeviation: $('tempoDeviation').getAttribute('aria-pressed') === 'true',
             dynamicsDeviation: $('dynamicsDeviation').getAttribute('aria-pressed') === 'true',
@@ -746,7 +746,7 @@
     // visible prefix, so its factor is calculated with inexpensive arithmetic
     // while drawing instead of rebuilding an O(n) style array every frame.
     function getPointStyleBase(config) {
-        const key = [config.pointColorHex, config.pointSize, config.decayBase,
+        const key = [config.pointColorHex, config.pointSize, config.decayMixFactor,
             config.decaySize, config.decayOpacity, config.decaySaturation].join('|');
         if (pointStyleCache.key === key && pointStyleCache.color) return pointStyleCache.color;
 
@@ -773,8 +773,9 @@
 
     function getDecayFactor(index, end, decay, config) {
         if (!config.decaySize && !config.decayOpacity && !config.decaySaturation) return 1;
-        const age = end <= 1 ? 0 : (end - 1 - index) / (end - 1);
-        return Math.pow(config.decayBase, age * decay);
+        decay *= (end <= 1) ? 0 : (end - 1 - index) / (end - 1);
+        return config.decayMixFactor * (Math.pow(0.00000001, decay) - 0.1)
+               + (1.0 - config.decayMixFactor) * (Math.pow(0.15, decay) - 0.05);
     }
 
     function hueToRgb(p, q, t) {
@@ -1291,8 +1292,10 @@
             ctx.strokeStyle = config.connectionColor;
             ctx.lineWidth = 1;
             for (let i = 1; i < n; i++) {
-                const opacity = config.decayOpacity ? (getPointAlpha(getDecayFactor(i - 1, end, decay, config), config) +
-                    getPointAlpha(getDecayFactor(i, end, decay, config), config)) / 2 : 1;
+                const opacity = config.decayOpacity 
+                    ? (getPointAlpha(getDecayFactor(i - 1, end, decay, config), config) +
+                       getPointAlpha(getDecayFactor(i, end, decay, config), config)) / 2 
+                    : 1;
                 ctx.globalAlpha = opacity;
                 ctx.beginPath();
                 ctx.moveTo(projectedX[i - 1], projectedY[i - 1]);
