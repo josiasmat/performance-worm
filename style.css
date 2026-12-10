@@ -144,11 +144,11 @@ input[type=range]:not([disabled]) {
 
 .upload {
     display: flex;
-    gap: 7px;
+    gap: 5px;
     align-items: center
 }
 
-.file-status.missing {
+.file-status .missing {
     color: #e35d52;
     font-weight: 600
 }
@@ -304,9 +304,20 @@ canvas.dragging {
     margin-top: 18px
 }
 
+.modal-actions button {
+    min-width: 100px
+}
+
 .modal-actions .primary {
+    color: white;
     background: var(--accent);
     border-color: var(--accent)
+}
+
+.modal-actions .primary:hover {
+    color: white;
+    background: var(--accent);
+    border-color: var(--text)
 }
 
 .notice {
@@ -440,8 +451,6 @@ canvas.dragging {
     min-height: 42px;
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 4px 8px;
     border: 1px dashed var(--line);
     border-radius: 9px;
     background: var(--bg);
@@ -470,6 +479,10 @@ canvas.dragging {
     white-space: nowrap
 }
 
+.file-status .label {
+    font-weight: 500
+}
+
 button:not([disabled]):hover {
     border-color: var(--button-hover-border);
     background: var(--button-hover-bg)
@@ -477,6 +490,23 @@ button:not([disabled]):hover {
 
 button[disabled] {
     color: #777;
+}
+
+#playBtn .icon {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    background-color: currentColor;
+}
+
+#playBtn[aria-label="Pause"] .icon {
+    mask: url("assets/icon-pause.svg") no-repeat center / contain;
+    -webkit-mask: url("assets/icon-pause.svg") no-repeat center / contain;
+}
+
+#playBtn[aria-label="Play"] .icon {
+    mask: url("assets/icon-play.svg") no-repeat center / contain;
+    -webkit-mask: url("assets/icon-play.svg") no-repeat center / contain;
 }
 
 #playBtn:hover {
@@ -612,6 +642,11 @@ button[disabled] {
     gap: 10px
 }
 
+.sidebar-section button {
+    color: var(--muted);
+    vertical-align: center
+}
+
 .sidebar-section h2 {
     font-size: 10px;
     letter-spacing: .12em;
@@ -628,13 +663,25 @@ button[disabled] {
 
 .sidebar-section .dropzone {
     min-height: 40px;
-    padding: 5px 7px;
-    gap: 7px
+    padding: 6px 10px 6px 6px;
+    gap: 9px
 }
 
 .sidebar-section .dropzone button {
+    height: 100%;
     font-size: 11px;
-    padding: 8px 9px
+    padding: 8px 7px 4px 8px
+}
+
+.sidebar-section .dropzone button .icon {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+
+    background-color: currentColor;
+
+    mask: url("assets/icon-folder.svg") no-repeat center / contain;
+    -webkit-mask: url("assets/icon-folder.svg") no-repeat center / contain;
 }
 
 .sidebar-section .file-status {
@@ -759,10 +806,10 @@ button[disabled] {
     display: grid;
     position: absolute;
     z-index: 3;
-    left: 12px;
-    top: 12px;
+    left: 12.5px;
+    top: 12.5px;
     background: var(--panel);
-    box-shadow: 0 2px 12px #0003
+    box-shadow: 1px 1px 3px #0003
 }
 
 .sidebar-backdrop {
@@ -1006,9 +1053,9 @@ button[disabled] {
     margin: 0 3px 0 0
 }
 
-:root[data-theme="dark"][data-contrast="high"] .file-status.missing,
-:root[data-theme="light"][data-contrast="high"] .file-status.missing,
-:root[data-theme="dark"][data-contrast="high"] .file-status.failed,
+:root[data-theme="dark"][data-contrast="high"] .file-status .missing,
+:root[data-theme="light"][data-contrast="high"] .file-status .missing,
+:root[data-theme="dark"][data-contrast="high"] .file-status .failed,
 :root[data-theme="light"][data-contrast="high"]
 
 /* Playback controls */
@@ -1061,6 +1108,12 @@ button[disabled] {
     line-height: 1.2;
 }
 .section-action[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+.section-action[aria-pressed="true"]:hover {
     background: var(--accent);
     border-color: var(--accent);
     color: #fff;
@@ -1245,15 +1298,6 @@ button[disabled] {
     margin: 0;
 }
 
-.export-close {
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    font-size: 21px;
-    line-height: 1;
-    display: grid;
-}
-
 .export-dimensions {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1334,10 +1378,6 @@ button[disabled] {
 
 .export-actions {
     margin-top: 18px;
-}
-
-.export-actions .primary {
-    min-width: 92px;
 }
 
 .export-footnote {
