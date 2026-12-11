@@ -233,6 +233,40 @@ input[type=range]:not([disabled]) {
     color: white
 }
 
+.visualization-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    gap: 12px;
+    align-items: end;
+}
+
+.visualization-control {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+}
+
+.visualization-control-label {
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.2;
+}
+
+.visualization-control .mode {
+    width: 100%;
+    min-width: 0;
+}
+
+.visualization-control .mode button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 5px;
+    white-space: nowrap;
+}
+
+
 canvas {
     display: block;
     width: 100%;
@@ -434,10 +468,11 @@ canvas.dragging {
 }
 
 /* Shared upload and playback components */
-.playgroup {
+.transport-group {
     display: flex;
     align-items: center;
-    gap: 14px
+    gap: 2px;
+    margin-right: 4px
 }
 
 .time {
@@ -445,7 +480,7 @@ canvas.dragging {
     color: var(--muted);
     font-size: 16px;
     min-width: 0;
-    padding: 0 8px;
+    padding: 0 4px;
     text-align: center
 }
 
@@ -496,11 +531,30 @@ button[disabled] {
     color: #777;
 }
 
-#playBtn .icon {
+.transport-button .icon {
     display: inline-block;
+    width: 14px;
+    height: 14px;
+    background-color: currentColor;
+    padding: 0;
+    margin: 0
+}
+
+.transport-button.play .icon {
     width: 16px;
     height: 16px;
-    background-color: currentColor;
+}
+
+#seekStartBtn .icon {
+    mask: url("assets/icon-seek-start.svg") no-repeat center / contain;
+    -webkit-mask: url("assets/icon-seek-start.svg") no-repeat center / contain;
+    margin-left: 2px
+}
+
+#seekEndBtn .icon {
+    mask: url("assets/icon-seek-end.svg") no-repeat center / contain;
+    -webkit-mask: url("assets/icon-seek-end.svg") no-repeat center / contain;
+    margin-right: 2px
 }
 
 #playBtn[aria-label="Pause"] .icon {
@@ -513,8 +567,11 @@ button[disabled] {
     -webkit-mask: url("assets/icon-play.svg") no-repeat center / contain;
 }
 
-#playBtn:hover {
-    background: var(--play-hover)
+#playBtn:hover,
+#seekStartBtn:hover,
+#seekEndBtn:hover {
+    background: var(--play-hover);
+    border: none
 }
 
 /* 6. Data import states */
@@ -693,7 +750,7 @@ button[disabled] {
 }
 
 .sidebar-section .mode {
-    align-self: flex-start
+    align-self: stretch
 }
 
 .sidebar-section .range-control {
@@ -747,14 +804,42 @@ button[disabled] {
     font-size: 12px
 }
 
-.sidebar-section #pointColor {
+.sidebar-section #pointColorContainer {
+    display: inline-block;
+    overflow: hidden;
     width: 20px;
-    height: 15px;
+    height: 14px;
     padding: 0;
-    margin: 1px 1px 1px 4px;
-    border: 0;
-    background: transparent;
+    margin-left: 4px;
+    border: none;
+    border-radius: 4px;
     cursor: pointer
+}
+
+.sidebar-section #pointColor {
+    display: inline-block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: transparent;
+}
+
+.sidebar-section #pointColor::-webkit-color-swatch-wrapper {
+    padding: 0;
+}
+
+.sidebar-section #pointColor::-webkit-color-swatch {
+    border: 0;
+}
+
+.sidebar-section #pointColor::-moz-color-swatch-wrapper {
+    padding: 0;
+}
+
+.sidebar-section #pointColor::-moz-color-swatch {
+    border: 0;
 }
 
 .sidebar-section #connectPoints {
@@ -785,7 +870,7 @@ button[disabled] {
     border-top: 1px solid var(--line);
     background: var(--panel);
     display: grid;
-    grid-template-columns: auto minmax(120px, 1fr) auto;
+    grid-template-columns: auto auto minmax(120px, 1fr) auto;
     align-items: center;
     gap: 14px;
     min-width: 0
@@ -908,16 +993,15 @@ button[disabled] {
     }
 
     .footer {
-        grid-row: 3;
+        grid-row: 4;
         padding: 9px 10px;
         gap: 8px;
-        grid-template-columns: auto minmax(0, 1fr) auto
+        grid-template-columns: auto auto minmax(0, 1fr) auto
     }
 
     .time {
         display: block;
         min-width: 0;
-        padding: 0 4px;
         font-size: 11px
     }
 
@@ -945,7 +1029,7 @@ button[disabled] {
         font-size: 10px
     }
 
-    .play {
+    .transport-button {
         min-width: 66px;
         padding: 8px
     }
@@ -972,20 +1056,34 @@ button[disabled] {
     top: -2px;
 }
 
-.play {
+.transport-button {
     background: var(--accent);
     border-color: var(--accent);
     color: white;
-    width: 42px;
-    height: 42px;
-    min-width: 42px;
+    width: 38px;
+    height: 30px;
     padding: 0;
+    margin: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     font-size: 18px;
     line-height: 1;
     font-weight: 650
+}
+
+#playBtn {
+    height: 42px;
+    width: 42px;
+    border-radius: 5px
+}
+
+#seekStartBtn {
+    border-radius: 12px 0 0 12px
+}
+
+#seekEndBtn {
+    border-radius: 0 12px 12px 0
 }
 
 /* Sidebar: selectors and theme controls */
@@ -1485,29 +1583,30 @@ button[disabled] {
 
 
 /* Playback timeline labels */
-.footer .current-time,
-.footer .total-time {
+.footer .time {
     min-width: 58px;
-    padding: 0 2px;
-    text-align: center;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
+
+.footer .current-time {
+    text-align: left;
+}
+
 .footer .total-time {
     text-align: right;
 }
+
 @media(max-width:760px) {
-    .footer .current-time,
-    .footer .total-time {
+    .footer .time {
         min-width: 52px;
         padding: 0;
         font-size: 11px;
     }
 }
 @media(max-width:420px) {
-    .footer .current-time,
-    .footer .total-time {
+    .footer time {
         min-width: 48px;
         font-size: 10px;
     }

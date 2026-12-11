@@ -6,6 +6,7 @@
   <meta name="viewport"
     content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#c94b43">
+  <meta name="color-scheme" id="colorScheme" content="dark light">
   <title>Performance Worm</title>
   <link rel="stylesheet" href="./style.css" blocking="render">
   <script src="./dep/StreamSaver.js" async></script>
@@ -51,9 +52,22 @@
         </section>
         <section class="sidebar-section">
           <h2>VISUALIZATION</h2>
-          <div class="mode" aria-label="Visualization mode"><button id="mode2d"
-              class="active" aria-pressed="true">2D</button><button id="mode3d"
-              aria-pressed="false">3D</button></div>
+          <div class="visualization-controls">
+            <div class="visualization-control">
+              <span class="visualization-control-label">Mode</span>
+              <div class="mode" aria-label="Visualization mode"><button id="mode2d"
+                  class="active" aria-pressed="true">2D</button><button id="mode3d"
+                  aria-pressed="false">3D</button></div>
+            </div>
+            <div class="visualization-control">
+              <span class="visualization-control-label">Aspect ratio</span>
+              <div class="mode aspect-ratio-control" role="group" aria-label="Plot aspect ratio">
+                <button id="aspectFree" class="active" type="button" data-aspect-ratio="free" aria-pressed="true">Auto</button>
+                <button id="aspectSquare" type="button" data-aspect-ratio="1:1" aria-pressed="false">1:1</button>
+                <button id="aspectFourThree" type="button" data-aspect-ratio="4:3" aria-pressed="false">4:3</button>
+              </div>
+            </div>
+          </div>
         </section>
         <section class="sidebar-section">
           <div class="section-heading"><h2>SMOOTHING</h2><button id="smoothingSync" class="section-action" type="button" aria-pressed="false" title="Synchronize tempo and dynamics smoothing">Sync</button></div>
@@ -75,16 +89,20 @@
               type="range" min="5.0" max="30.0" step="0.2" value="15.0"><output
               id="pointSizeVal">15.0</output></div>
           <div class="control-row">
-            <span class="control-label">Plot:</span>
+            <span class="control-label">Points:</span>
             <div class="control inline-control">
               <label><input id="dataPointBorders" type="checkbox"
                 aria-label="Show data point borders" checked>Borders</label></div>
             <div class="control inline-control">
               <label><input id="connectPoints" type="checkbox"
                 aria-label="Connect data points">Lines</label></div>
-            <div class="control inline-control"><label for="pointColor">Color:
-                </label><input id="pointColor" type="color" value="#f21c1c"
-                aria-label="Point color"></div>
+            <div class="control inline-control">
+              <label for="pointColor">| Color:</label>
+              <div id="pointColorContainer">
+                <input id="pointColor" type="color" value="#f21c1c"
+                  aria-label="Point color">
+              </div>
+            </div>
           </div>
           <div class="control decay-types" aria-label="Decay types">
             <span class="control-label">Decay:</span>
@@ -107,6 +125,15 @@
               <button type="button" data-decay-level="weak" aria-pressed="false">Weak</button>
             </div>
             <input id="decayLevel" type="hidden" value="strong">
+          </div>
+          <div class="control-row">
+            <span class="control-label">Plot:</span>
+            <div class="control inline-control">
+              <label><input id="plotGridLines" type="checkbox"
+                aria-label="Show plot grid lines" checked>Grid lines</label></div>
+            <div class="control inline-control">
+              <label><input id="plotAxisLabels" type="checkbox"
+                aria-label="Show plot axis labels" checked>Axis labels</label></div>
           </div>
         </section>
         <section class="sidebar-section playback-section">
@@ -212,11 +239,18 @@
         <div class="notice" id="notice" role="status"></div>
       </section>
       <footer class="footer">
-        <div class="playgroup"><button class="play" id="playBtn"
+        <div class="transport-group"><button class="transport-button seek" id="seekStartBtn"
+            aria-label="Seek to start" title="Seek to start">
+            <span class="icon"></span>
+          </button><button class="transport-button play" id="playBtn"
             aria-label="Play" title="Play">
             <span class="icon"></span>
-          </button><span class="time current-time"
-            id="clock">00:00.0</span></div>
+          </button><button class="transport-button seek" id="seekEndBtn"
+            aria-label="Seek to end" title="Seek to end">
+            <span class="icon"></span>
+          </button>
+        </div>
+        <span class="time current-time" id="clock">00:00.0</span>
         <input class="scrub" id="scrub" type="range" min="0" max="1000"
           value="0" aria-label="Playback position">
         <span class="time total-time" id="totalTime">00:00.0</span>

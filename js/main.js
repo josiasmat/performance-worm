@@ -210,6 +210,35 @@ function setMode(m) {
     requestAnimationFrame(resize)
 }
 
+function setAspectRatio(value) {
+    if (!['free', '1:1', '4:3'].includes(value)) return;
+    appState.aspectRatio = value;
+    writeStore(safeStore('localStorage'), 'pw.aspectRatio', value);
+    document.querySelectorAll('[data-aspect-ratio]').forEach(button => {
+        const active = button.dataset.aspectRatio === value;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
+    draw();
+}
+
+function getPlotViewport(width, height, useAspectRatio = true) {
+    let plotWidth = width, plotHeight = height;
+    const ratio = useAspectRatio
+        ? appState.aspectRatio === '1:1' ? 1 : appState.aspectRatio === '4:3' ? 4 / 3 : null
+        : null;
+    if (ratio) {
+        if (width / height > ratio) plotWidth = height * ratio;
+        else plotHeight = width / ratio;
+    }
+    return {
+        x: (width - plotWidth) / 2,
+        y: (height - plotHeight) / 2,
+        width: plotWidth,
+        height: plotHeight
+    };
+}
+
 function resize() {
     const r = canvas.getBoundingClientRect(),
         dpr = Math.min(devicePixelRatio || 1, 2);
@@ -254,7 +283,9 @@ function draw(renderWidth = canvas.clientWidth, renderHeight = canvas.clientHeig
     targetContext.clearRect(0, 0, w, h);
     appState.axisHitBoxes = [];
     if (!appState.series.length) {
+        appState.plotViewport = { x: 0, y: 0, width: w, height: h };
         axisLabelLayer.classList.add('hidden');
+        axisLabelLayer.style.transform = '';
         axes.hideFloatingLabel();
         axes.hideGuides();
         targetContext.fillStyle = COLORS.muted;
@@ -263,14 +294,23 @@ function draw(renderWidth = canvas.clientWidth, renderHeight = canvas.clientHeig
         targetContext.fillText('Load timing and dynamics data files to visualize a performance', w / 2, h / 2, w - 32);
         return
     }
-    if (mode === '2d') 
-        draw2DPlot(w, h, exportMode, renderConfig, targetContext);
-    else {
+    // Interactive rendering honors the sidebar setting. Export calls explicitly
+    // use the full target canvas, preserving the established export behavior.
+    const viewport = getPlotViewport(w, h, !exportMode);
+    if (!exportMode) appState.plotViewport = viewport;
+    targetContext.save();
+    targetContext.translate(viewport.x, viewport.y);
+    if (mode === '2d') {
+        if (!exportMode) axisLabelLayer.style.transform = `translate(${viewport.x}px, ${viewport.y}px)`;
+        draw2DPlot(viewport.width, viewport.height, exportMode, renderConfig, targetContext);
+    } else {
         axisLabelLayer.classList.add('hidden');
+        axisLabelLayer.style.transform = '';
         axes.hideFloatingLabel();
         axes.hideGuides();
-        draw3DPlot(w, h, renderConfig, targetContext);
+        draw3DPlot(viewport.width, viewport.height, renderConfig, targetContext);
     }
+    targetContext.restore();
 }
 
 function pointColor(saturation, alpha, hex) {
@@ -329,6 +369,8 @@ function readRenderConfig() {
         decaySaturation: $('decaySaturation').checked,
         decayMixFactor: getDecayMixFactor($),
         dataPointBorders: $('dataPointBorders').checked,
+        plotGridLines: $('plotGridLines').checked,
+        plotAxisLabels: $('plotAxisLabels').checked,
         tempoDeviation: $('tempoDeviation').getAttribute('aria-pressed') === 'true',
         dynamicsDeviation: $('dynamicsDeviation').getAttribute('aria-pressed') === 'true',
         darkTheme: document.documentElement.dataset.theme === 'dark',
@@ -357,7 +399,7 @@ function scheduleRebuild(resetPlayheadToEnd = false) {
 }
 
 const playback = createPlaybackController({
-    appState, $,
+    appState, $, window,
     getDuration: () => duration,
     updateClock,
     updateDuration,
@@ -388,7 +430,7 @@ sidebar.attach();
 const dialogs = createDialogController({ $, document, window, appState, exportController, togglePlay });
 dialogs.attachKeyboardShortcuts();
 
-const controls = createControlsController({ $, document, safeStore, readStore, writeStore, appState, draw, rebuild, scheduleRebuild, setMode, syncAxisInputs });
+const controls = createControlsController({ $, document, safeStore, readStore, writeStore, appState, draw, rebuild, scheduleRebuild, setMode, setAspectRatio, syncAxisInputs });
 controls.attach();
 
 const canvasInteractions = createCanvasInteractionController({ $, window, canvas, appState, axes, get2DLayout, getMode: () => mode, draw, resize, safeStore, writeStore });

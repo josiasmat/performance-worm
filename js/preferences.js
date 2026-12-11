@@ -3,6 +3,7 @@
 
 export function applyTheme(theme, $, safeStore, writeStore, persist = true) {
     document.documentElement.dataset.theme = theme;
+    $('colorScheme').setAttribute('content', theme);
     $('themeLight').classList.toggle('active', theme === 'light');
     $('themeDark').classList.toggle('active', theme === 'dark');
     $('themeLight').setAttribute('aria-pressed', String(theme === 'light'));
@@ -41,6 +42,8 @@ export function restorePreferences($, safeStore, readStore, writeStore, state) {
     $('smoothTempo').value = readStore(safeStore('sessionStorage'), 'pw.smoothTempo', '1.2');
     $('smoothDyn').value = readStore(safeStore('sessionStorage'), 'pw.smoothDyn', '1.2');
     const savedMode = readStore(safeStore('sessionStorage'), 'pw.mode', '2d');
+    const savedAspectRatio = readStore(safeStore('localStorage'), 'pw.aspectRatio', 'free');
+    state.aspectRatio = ['free', '1:1', '4:3'].includes(savedAspectRatio) ? savedAspectRatio : 'free';
     const mode = savedMode === '3d' ? '3d' : '2d';
     $('pointSize').value = Math.max(5, Math.min(30, Number(readStore(safeStore('localStorage'), 'pw.pointSize',
         '15')) || 15));
@@ -57,6 +60,11 @@ export function restorePreferences($, safeStore, readStore, writeStore, state) {
         'true';
     $('connectPoints').checked = readStore(safeStore('localStorage'), 'pw.connectPoints', 'false') ===
         'true';
+    $('plotGridLines').checked = readStore(safeStore('localStorage'), 'pw.plotGridLines', 'true') ===
+        'true';
+    $('plotAxisLabels').checked = readStore(safeStore('localStorage'), 'pw.plotAxisLabels', 'true') ===
+        'true';
+    state.plotAxisLabels = $('plotAxisLabels').checked;
     $('tempoDeviation').setAttribute('aria-pressed',
         String(readStore(safeStore('sessionStorage'), 'pw.tempoDeviation', 'false') === 'true'));
     $('dynamicsDeviation').setAttribute('aria-pressed',
@@ -73,5 +81,10 @@ export function restorePreferences($, safeStore, readStore, writeStore, state) {
     $('mode3d').classList.toggle('active', mode === '3d');
     $('mode2d').setAttribute('aria-pressed', String(mode === '2d'));
     $('mode3d').setAttribute('aria-pressed', String(mode === '3d'));
+    document.querySelectorAll('[data-aspect-ratio]').forEach(button => {
+        const active = button.dataset.aspectRatio === state.aspectRatio;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
     return mode;
 }

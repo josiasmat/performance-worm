@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="128"
+   height="128"
+   viewBox="0 0 33.866666 33.866666"
+   version="1.1"
+   id="svg1"
+   sodipodi:docname="icon-seek-start.svg"
+   inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="4.4138931"
+     inkscape:cx="62.643112"
+     inkscape:cy="76.463111"
+     inkscape:current-layer="svg1" />
+  <defs
+     id="defs1" />
+  <g
+     id="layer1"
+     transform="matrix(-0.5708028,0,0,-0.5708028,36.180283,26.598927)"
+     style="stroke-width:1.75192">
+    <path
+       style="stroke-width:0.435728"
+       id="path1"
+       d="M 7.2071486,33.779577 7.2071485,0.0870878 36.3857,16.933332 Z"
+       transform="matrix(1.0051696,0,0,1.0051696,-3.1911382,-0.08753801)" />
+  </g>
+  <g
+     id="layer1-8"
+     transform="matrix(-0.49997355,0,0,-0.57080476,18.160283,26.633175)"
+     style="stroke-width:1.8719">
+    <path
+       id="rect2"
+       style="stroke-width:0.467974"
+       d="M 25.738594,0.0599433 H 36.322487 V 33.926605 H 25.738594 Z"
+       sodipodi:nodetypes="ccccc" />
+  </g>
+  <g
+     id="g2"
+     transform="matrix(-0.5708028,0,0,-0.5708028,21.892783,26.598927)"
+     style="stroke-width:1.75192">
+    <path
+       style="stroke-width:0.435728"
+       id="path2"
+       d="M 7.2071486,33.779577 7.2071485,0.0870878 36.3857,16.933332 Z"
+       transform="matrix(1.0051696,0,0,1.0051696,-3.1911382,-0.08753801)" />
+  </g>
+</svg>

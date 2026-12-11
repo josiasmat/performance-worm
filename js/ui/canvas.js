@@ -14,10 +14,11 @@ export function createCanvasInteractionController({ $, window, canvas, appState,
         window.addEventListener('resize', resize);
         canvas.addEventListener('pointermove', e => {
             if (appState.drag) return;
-            const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+            const r = canvas.getBoundingClientRect(), v = appState.plotViewport;
+            const x = e.clientX - r.left - (v?.x || 0), y = e.clientY - r.top - (v?.y || 0);
             const hit = appState.axisHitBoxes.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
             const next = hit?.axis || null;
-            const { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+            const { pad, pw, ph } = get2DLayout(v?.width || canvas.clientWidth, v?.height || canvas.clientHeight);
             const inPlot = getMode() === '2d' && x >= pad.l && x <= pad.l + pw && y >= pad.t && y <= pad.t + ph;
             if (next !== appState.axisHover) {
                 appState.axisHover = next;
@@ -32,13 +33,15 @@ export function createCanvasInteractionController({ $, window, canvas, appState,
         $('stage').addEventListener('pointerleave', pointerOutOfCanvasHandler);
         $('sidebar').addEventListener('pointerenter', pointerOutOfCanvasHandler);
         canvas.addEventListener('click', e => {
-            const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+            const r = canvas.getBoundingClientRect(), v = appState.plotViewport;
+            const x = e.clientX - r.left - (v?.x || 0), y = e.clientY - r.top - (v?.y || 0);
             const hit = appState.axisHitBoxes.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
             if (hit?.axis) axes.openPopover(hit.axis);
         });
         canvas.addEventListener('pointerdown', e => {
             if (getMode() !== '3d') return;
-            const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+            const r = canvas.getBoundingClientRect(), v = appState.plotViewport;
+            const x = e.clientX - r.left - (v?.x || 0), y = e.clientY - r.top - (v?.y || 0);
             if (appState.axisHitBoxes.some(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)) return;
             appState.drag = { x: e.clientX, y: e.clientY };
             canvas.setPointerCapture(e.pointerId);

@@ -169,9 +169,10 @@
 
         const result = points.map((point, index) => {
             let dt;
-            if (index === 0) dt = points[1].t - point.t;
-            else if (index === points.length - 1) dt = point.t - points[index - 1].t;
-            else dt = (points[index + 1].t - points[index - 1].t) / 2;
+            if (index !== 0) 
+                dt = point.t - points[index - 1].t;
+            else 
+                dt = points[index + 1].t - point.t;
             return { ...point, dt, bpm: 60 / dt };
         }).filter(point => point.dt > 0 && Number.isFinite(point.dt));
         result._detection = detectTempoUnit(result);

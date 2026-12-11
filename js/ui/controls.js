@@ -2,7 +2,7 @@
 import { applyTheme, applyHighContrast, updateDecayLevelSwitch } from '../preferences.js';
 
 export function createControlsController({ $, document, safeStore, readStore, writeStore, appState,
-    draw, rebuild, scheduleRebuild, setMode, syncAxisInputs }) {
+    draw, rebuild, scheduleRebuild, setMode, setAspectRatio, syncAxisInputs }) {
     let smoothingSyncEnabled = readStore(safeStore('localStorage'), 'pw.smoothingSync', 'false') === 'true';
 
     function setSmoothingValue(id, value) {
@@ -49,6 +49,8 @@ export function createControlsController({ $, document, safeStore, readStore, wr
         });
         $('mode2d').addEventListener('click', () => setMode('2d'));
         $('mode3d').addEventListener('click', () => setMode('3d'));
+        document.querySelectorAll('[data-aspect-ratio]').forEach(button =>
+            button.addEventListener('click', () => setAspectRatio(button.dataset.aspectRatio)));
         $('pointSize').addEventListener('input', () => {
             $('pointSizeVal').textContent = (+$('pointSize').value).toFixed(1);
             writeStore(safeStore('localStorage'), 'pw.pointSize', $('pointSize').value);
@@ -66,6 +68,15 @@ export function createControlsController({ $, document, safeStore, readStore, wr
         $('pointColor').addEventListener('input', () => { writeStore(safeStore('localStorage'), 'pw.pointColor', $('pointColor').value); draw(); });
         $('dataPointBorders').addEventListener('change', () => { writeStore(safeStore('localStorage'), 'pw.dataPointBorders', $('dataPointBorders').checked); draw(); });
         $('connectPoints').addEventListener('change', () => { writeStore(safeStore('localStorage'), 'pw.connectPoints', $('connectPoints').checked); draw(); });
+        $('plotGridLines').addEventListener('change', () => {
+            writeStore(safeStore('localStorage'), 'pw.plotGridLines', $('plotGridLines').checked);
+            draw();
+        });
+        $('plotAxisLabels').addEventListener('change', () => {
+            appState.plotAxisLabels = $('plotAxisLabels').checked;
+            writeStore(safeStore('localStorage'), 'pw.plotAxisLabels', $('plotAxisLabels').checked);
+            draw();
+        });
         const bindDeviationToggle = (id, storageKey) => {
             const button = $(id);
             button.addEventListener('click', () => {

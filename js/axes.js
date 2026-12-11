@@ -12,6 +12,10 @@ export function createAxisController(deps) {
     const dynamicsHoverZone = axisLabelLayer.querySelector('.dynamics-hover-zone');
 
     function isIoiMode() { return +$('tapValue').value === 0; }
+    function viewportSize() {
+        const v = appState.plotViewport;
+        return v?.width > 0 && v?.height > 0 ? v : { x: 0, y: 0, width: canvas.clientWidth, height: canvas.clientHeight };
+    }
     function calculateBounds() {
         if (!appState.series.length) return { xmin: 40, xmax: 180, ymin: -80, ymax: 0 };
         let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
@@ -136,12 +140,13 @@ export function createAxisController(deps) {
         const { b, pad, pw, ph } = layout;
         if (appState.exportRendering) return;
         axisLabelLayer.classList.remove('hidden');
+        axisLabelLayer.style.transform = `translate(${appState.plotViewport.x || 0}px, ${appState.plotViewport.y || 0}px)`;
         tempoHoverZone.style.cssText = `left:${pad.l}px;top:${pad.t + ph}px;width:${pw}px;height:18px`;
         dynamicsHoverZone.style.cssText = `left:28px;top:${pad.t}px;width:${Math.max(0, pad.l - 28)}px;height:${ph}px`;
         axisTickLabels.replaceChildren();
         const xRange = b.xmax - b.xmin;
         const yRange = b.ymax - b.ymin;
-        for (let i = 0; i <= 5; i++) {
+        if (appState.plotAxisLabels !== false) for (let i = 0; i <= 5; i++) {
             const x = pad.l + pw * i / 5;
             const xValue = b.xmin + xRange * i / 5;
             const xLabel = createTickLabel('tempo', xValue, b, ioiMode);
@@ -159,31 +164,31 @@ export function createAxisController(deps) {
         if (!appState.axisRangeDrag) hideFloatingLabel();
     }
     function valueAtPointer(axis, clientX, clientY) {
-        const rect = canvas.getBoundingClientRect();
-        const { b, pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+        const rect = canvas.getBoundingClientRect(), viewport = viewportSize();
+        const { b, pad, pw, ph } = get2DLayout(viewport.width, viewport.height);
         if (axis === 'tempo') {
-            const x = Math.max(pad.l, Math.min(pad.l + pw, clientX - rect.left));
+            const x = Math.max(pad.l, Math.min(pad.l + pw, clientX - rect.left - viewport.x));
             return b.xmin + (x - pad.l) / pw * (b.xmax - b.xmin);
         }
-        const y = Math.max(pad.t, Math.min(pad.t + ph, clientY - rect.top));
+        const y = Math.max(pad.t, Math.min(pad.t + ph, clientY - rect.top - viewport.y));
         return b.ymin + (pad.t + ph - y) / ph * (b.ymax - b.ymin);
     }
     function setFloatingValue(axis, clientX, clientY, displayValue = null) {
-        const rect = canvas.getBoundingClientRect();
-        const { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+        const rect = canvas.getBoundingClientRect(), viewport = viewportSize();
+        const { pad, pw, ph } = get2DLayout(viewport.width, viewport.height);
         const value = valueAtPointer(axis, clientX, clientY);
         const shown = Number.isFinite(displayValue) ? displayValue : value;
         const element = axis === 'tempo' ? axisFloatingTempo : axisFloatingDynamics;
-        const { b } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+        const { b } = get2DLayout(viewport.width, viewport.height);
         // Floating labels show one additional decimal place, without exceeding
         // the maximum precision used by the corresponding axis labels.
         element.textContent = formatAxisValue(axis, shown, b, isIoiMode(), 1);
         element.classList.add('visible');
         if (axis === 'tempo') {
-            const x = Math.max(pad.l, Math.min(pad.l + pw, clientX - rect.left));
+            const x = Math.max(pad.l, Math.min(pad.l + pw, clientX - rect.left - viewport.x));
             element.style.left = `${x}px`; element.style.top = `${pad.t + ph - 6}px`;
         } else {
-            const y = Math.max(pad.t, Math.min(pad.t + ph, clientY - rect.top));
+            const y = Math.max(pad.t, Math.min(pad.t + ph, clientY - rect.top - viewport.y));
             element.style.left = `${pad.l + 5}px`; element.style.top = `${y}px`;
         }
     }
@@ -207,7 +212,8 @@ export function createAxisController(deps) {
         hideFloatingLabel();
     }
     function updateGuides(x, y, showVertical, showHorizontal, showAxisLabel) {
-        const { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+        const viewport = viewportSize();
+        const { pad, pw, ph } = get2DLayout(viewport.width, viewport.height);
         const cx = Math.max(pad.l, Math.min(pad.l + pw, x));
         const cy = Math.max(pad.t, Math.min(pad.t + ph, y));
         axisCrosshairV.classList.toggle('visible', showVertical);
@@ -218,7 +224,7 @@ export function createAxisController(deps) {
         axisCrosshairH.style.width = `${pw + 28}px`;
         if (showAxisLabel) {
             const rect = canvas.getBoundingClientRect();
-            updateFloatingLabels(rect.left + cx, rect.top + cy);
+            updateFloatingLabels(rect.left + viewport.x + cx, rect.top + viewport.y + cy);
         }
     }
     function openPopover(axis) {
@@ -237,10 +243,11 @@ export function createAxisController(deps) {
         const midpoint = (min + max) / 2;
         const selectedLimit = selectionValue > midpoint ? 'max' : selectionValue < midpoint ? 'min' : null;
         if (!selectedLimit) return;
-        const { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+        const viewport = viewportSize();
+        const { pad, pw, ph } = get2DLayout(viewport.width, viewport.height);
         const rect = canvas.getBoundingClientRect();
-        const startQ = axis === 'tempo' ? (event.clientX - rect.left - pad.l) / pw
-            : (pad.t + ph - (event.clientY - rect.top)) / ph;
+        const startQ = axis === 'tempo' ? (event.clientX - rect.left - viewport.x - pad.l) / pw
+            : (pad.t + ph - (event.clientY - rect.top - viewport.y)) / ph;
         if (appState.axisModes[axis] !== 'manual') {
             appState.manualRanges[axis] = { min, max }; appState.axisModes[axis] = 'manual'; syncInputs();
         }
@@ -282,7 +289,8 @@ export function createAxisController(deps) {
                 };
                 syncInputs(); draw(); updateFloatingLabel(state.axis, event.clientX, event.clientY, state.referenceValue);
                 const r = canvas.getBoundingClientRect();
-                updateGuides(event.clientX - r.left, event.clientY - r.top,
+                const viewport = viewportSize();
+                updateGuides(event.clientX - r.left - viewport.x, event.clientY - r.top - viewport.y,
                     state.axis === 'tempo', state.axis === 'dynamics', false);
                 return;
             }
@@ -291,14 +299,16 @@ export function createAxisController(deps) {
             let axis = target?.dataset.axis || null;
             if (!axis) {
                 const x = event.clientX - rect.left, y = event.clientY - rect.top;
-                const { pad, pw, ph } = get2DLayout(canvas.clientWidth, canvas.clientHeight);
+                const viewport = viewportSize();
+                const { pad, pw, ph } = get2DLayout(viewport.width, viewport.height);
                 if (x >= pad.l && x <= pad.l + pw && y >= pad.t + ph + 5 && y <= pad.t + ph + 23) axis = 'tempo';
                 else if (x >= 30 && x <= pad.l - 18 && y >= pad.t && y <= pad.t + ph) axis = 'dynamics';
             }
             if (axis) {
                 updateFloatingLabel(axis, event.clientX, event.clientY);
                 const r = canvas.getBoundingClientRect();
-                updateGuides(event.clientX - r.left, event.clientY - r.top, axis === 'tempo', axis === 'dynamics', false);
+                const viewport = viewportSize();
+                updateGuides(event.clientX - r.left - viewport.x, event.clientY - r.top - viewport.y, axis === 'tempo', axis === 'dynamics', false);
             } else { hideFloatingLabel(); hideGuides(); }
         });
         axisLabelLayer.addEventListener('pointerdown', event => {

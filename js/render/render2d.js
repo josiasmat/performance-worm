@@ -13,7 +13,7 @@ export function create2DRenderer(deps) {
             ph = layout.ph;
         if (exportMode) appState.exportRendering = true;
         renderAxisLabels2d(w, h, layout, config.ioiMode);
-        if (exportMode) {
+        if (exportMode && config.plotAxisLabels) {
             ctx.save();
             ctx.fillStyle = COLORS.muted;
             ctx.font = '11px system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -27,41 +27,47 @@ export function create2DRenderer(deps) {
                 ctx.fillText((b.ymin + (b.ymax - b.ymin) * i / 5).toFixed(1), pad.l - 10, y);
             }
             ctx.restore();
-            appState.exportRendering = false;
         }
+        if (exportMode) appState.exportRendering = false;
+
+        // Internal grid lines are optional. The plot frame remains visible.
+        if (config.plotGridLines) {
+            ctx.strokeStyle = COLORS.grid;
+            ctx.lineWidth = 1;
+            for (let i = 1; i < 5; i++) {
+                const x = pad.l + pw * i / 5;
+                const y = pad.t + ph - ph * i / 5;
+                ctx.beginPath();
+                ctx.moveTo(x, pad.t);
+                ctx.lineTo(x, pad.t + ph);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(pad.l, y);
+                ctx.lineTo(pad.l + pw, y);
+                ctx.stroke();
+            }
+        }
+        ctx.save();
         ctx.strokeStyle = COLORS.grid;
         ctx.lineWidth = 1;
-        ctx.fillStyle = COLORS.muted;
-        ctx.font = '11px system-ui';
-        ctx.textAlign = 'center';
-        for (let i = 0; i <= 5; i++) {
-            let x = pad.l + pw * i / 5;
-            ctx.beginPath();
-            ctx.moveTo(x, pad.t);
-            ctx.lineTo(x, pad.t + ph);
-            ctx.stroke();
-            
-        }
-        ctx.textAlign = 'right';
-        for (let i = 0; i <= 5; i++) {
-            let y = pad.t + ph - ph * i / 5;
-            ctx.beginPath();
-            ctx.moveTo(pad.l, y);
-            ctx.lineTo(pad.l + pw, y);
-            ctx.stroke();
-            
-        }
-        ctx.textAlign = 'center';
-        ctx.fillStyle = axisLabelStyle('tempo');
-        ctx.fillText(tempoAxisLabel(config.ioiMode), pad.l + pw / 2, h - 12);
-        registerAxisHit('tempo', pad.l + pw / 2, h - 16, 112, 24);
-        ctx.save();
-        ctx.translate(17, pad.t + ph / 2);
-        ctx.rotate(-Math.PI / 2);
-        ctx.fillStyle = axisLabelStyle('dynamics');
-        ctx.fillText('DYNAMICS', 0, 0);
+        ctx.strokeRect(pad.l, pad.t, pw, ph);
         ctx.restore();
-        registerAxisHit('dynamics', 17, pad.t + ph / 2, 24, 90);
+
+        // Main axis titles are part of the axis-label setting.
+        if (config.plotAxisLabels) {
+            ctx.font = '12px system-ui, -apple-system, "Segoe UI", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = axisLabelStyle('tempo');
+            ctx.fillText(tempoAxisLabel(config.ioiMode), pad.l + pw / 2, h - 12);
+            registerAxisHit('tempo', pad.l + pw / 2, h - 16, 112, 24);
+            ctx.save();
+            ctx.translate(17, pad.t + ph / 2);
+            ctx.rotate(-Math.PI / 2);
+            ctx.fillStyle = axisLabelStyle('dynamics');
+            ctx.fillText('DYNAMICS', 0, 0);
+            ctx.restore();
+            registerAxisHit('dynamics', 17, pad.t + ph / 2, 24, 90);
+        }
         const sx = x => pad.l + (x - b.xmin) / (b.xmax - b.xmin) * pw,
             sy = y => pad.t + ph - (y - b.ymin) / (b.ymax - b.ymin) * ph;
         const end = upperBoundTime(appState.playhead),

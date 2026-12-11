@@ -524,14 +524,6 @@ export function createExportController({
         return await offline.startRendering();
     }
 
-    function getFlacSampleRate(bytes) {
-        if (bytes.length < 22 || bytes[0] !== 0x66 || bytes[1] !== 0x4c || bytes[2] !== 0x61 || bytes[3] !== 0x43) return null;
-        // STREAMINFO follows the four-byte metadata block header. Its first
-        // 20 bits of the packed rate/channel/sample-size field hold sample rate.
-        const rate = (bytes[18] << 12) | (bytes[19] << 4) | (bytes[20] >> 4);
-        return rate >= 8000 && rate <= 192000 ? rate : null;
-    }
-
     async function createVideoAudioEncoder(audioBuffer, sourceSampleRate, bitrate, onPacket) {
         if (!window.AudioEncoder || !window.AudioData) throw new Error('This browser does not support WebCodecs audio encoding. Disable Include audio or use a compatible browser.');
         const channels = Math.min(2, Math.max(1, audioBuffer.numberOfChannels));
@@ -577,20 +569,14 @@ export function createExportController({
     }
 
     async function prepareVideoAudio() {
-        if (!appState.audio || !appState.audioReady || !appState.audioUrl) throw new Error('The selected audio is not ready.');
-        const response = await fetch(appState.audioUrl);
-        if (!response.ok) throw new Error('The audio file could not be read.');
-        const bytes = await response.arrayBuffer(), sourceSampleRate = getFlacSampleRate(new Uint8Array(bytes));
-        let context;
-        if (sourceSampleRate) {
-            try { context = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: sourceSampleRate }); }
-            catch { context = null; }
+        // Playback already decoded this file into PCM. Reuse that exact
+        // AudioBuffer instead of fetching the Blob again and decoding a
+        // second copy solely for export.
+        const buffer = appState.audioBuffer;
+        if (!appState.audio || !appState.audioReady || !buffer) {
+            throw new Error('The selected audio is not ready.');
         }
-        if (!context) context = new (window.AudioContext || window.webkitAudioContext)();
-        try {
-            const buffer = await context.decodeAudioData(bytes.slice(0));
-            return { buffer, sourceSampleRate: sourceSampleRate || buffer.sampleRate };
-        } finally { await context.close(); }
+        return { buffer, sourceSampleRate: buffer.sampleRate };
     }
 
     async function exportVideo() {
@@ -626,7 +612,7 @@ export function createExportController({
             bitrateMultiplier = compression === 'low' ? 2 : compression === 'medium' ? 1.5 : 1,
             videoBitrate = Math.round(bitrateBase * bitrateMultiplier);
         const settings = { theme: $('videoTheme').value, scale: Number($('videoScale').value) / 100 };
-        const previous = { playhead: appState.playhead, wasPlaying: appState.playing, audioTime: appState.audio && Number.isFinite(appState.audio.currentTime) ? appState.audio.currentTime : 0, audioEnded: appState.audioEnded, axisHover: appState.axisHover };
+        const previous = { playhead: appState.playhead, wasPlaying: appState.playing, audioEnded: appState.audioEnded, axisHover: appState.axisHover };
         let cancelled = false, finalizing = false, videoWorker = null, workerUrl = null, audioState = null, writable = outputTarget, workerError = null, outputAbortPromise = null;
         let flushResolver = null, readyResolver = null, currentVideoPackets = [], audioPackets = [], audioPacketIndex = 0;
         const throwIfCancelled = () => { if (cancelled) throw new DOMException('Video export cancelled.', 'AbortError'); };
@@ -792,9 +778,6 @@ export function createExportController({
             if (workerUrl) URL.revokeObjectURL(workerUrl);
             appState.playhead = previous.playhead;
             appState.audioEnded = previous.audioEnded;
-            if (appState.audio && Number.isFinite(previous.audioTime)) {
-                try { appState.audio.currentTime = Math.min(previous.audioTime, Number.isFinite(appState.audio.duration) ? appState.audio.duration : previous.audioTime); } catch {}
-            }
             $('scrub').value = duration() ? appState.playhead / duration() * 1000 : 0;
             updateClock();
             draw();
@@ -919,6 +902,17 @@ export function createExportController({
             previousContrast = document.documentElement.dataset.contrast,
             previousAxisHover = appState.axisHover,
             previousColors = { ...COLORS };
+        let appearanceRestored = false;
+        const restoreAppearance = () => {
+            if (appearanceRestored) return;
+            if (previousTheme === undefined) delete document.documentElement.dataset.theme;
+            else document.documentElement.dataset.theme = previousTheme;
+            if (previousContrast === undefined) delete document.documentElement.dataset.contrast;
+            else document.documentElement.dataset.contrast = previousContrast;
+            Object.assign(COLORS, previousColors);
+            appState.axisHover = previousAxisHover;
+            appearanceRestored = true;
+        };
         let fileWriter = null;
         try {
             document.documentElement.dataset.theme = exportTheme.value;
@@ -959,6 +953,12 @@ export function createExportController({
                 outputContext.restore();
             }
 
+            // Rendering is synchronous. Restore the live interface theme before
+            // yielding to blob encoding or file I/O so the browser never paints
+            // the temporary export theme in the application window.
+            appState.exportRendering = false;
+            restoreAppearance();
+
             const blob = await new Promise((resolve, reject) => {
                 output.toBlob(result => result
                     ? resolve(result)
@@ -995,12 +995,7 @@ export function createExportController({
             return false;
         } finally {
             appState.exportRendering = false;
-            if (previousTheme === undefined) delete document.documentElement.dataset.theme;
-            else document.documentElement.dataset.theme = previousTheme;
-            if (previousContrast === undefined) delete document.documentElement.dataset.contrast;
-            else document.documentElement.dataset.contrast = previousContrast;
-            Object.assign(COLORS, previousColors);
-            appState.axisHover = previousAxisHover;
+            restoreAppearance();
             draw();
         }
     }
