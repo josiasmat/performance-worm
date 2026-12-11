@@ -1,5 +1,5 @@
 /* 1. Design tokens and themes */
-:root {
+:root[data-theme="dark"] {
     color-scheme: dark;
     --bg: #101216;
     --panel: #191d24;
@@ -81,6 +81,10 @@
     --button-hover-bg: #dedede;
     --button-hover-border: #000000;
     --play-hover: #8f0000;
+}
+
+:root:not([data-theme]) {
+    display: none;
 }
 
 /* 2. Reset and global elements */

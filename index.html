@@ -5,9 +5,10 @@
   <meta charset="utf-8">
   <meta name="viewport"
     content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#101216">
+  <meta name="theme-color" content="#c94b43">
   <title>Performance Worm</title>
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css" blocking="render">
+  <script src="./dep/StreamSaver.js" async></script>
 </head>
 
 <body>
@@ -341,7 +342,6 @@
     hidden>
   <input id="dynamicsFile" type="file"
     accept=".csv,.txt,.tsv,.svl,text/csv,text/plain,application/xml,text/xml" hidden>
-  <script src="./dep/StreamSaver.js"></script>
   <script type="module" src="./js/main.js"></script>
 </body>
 
