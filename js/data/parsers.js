@@ -39,27 +39,115 @@
         return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
     }
 
-    export function inferLabelUnit(rows, timestampColumn) {
-        const beatCounts = new Map();
-        for (const row of rows) {
-            let parsed = null;
+    function extractLabelEntries(rows, timestampColumn) {
+        const entries = [];
+        rows.forEach((row, index) => {
             for (let col = 0; col < row.cells.length; col++) {
                 if (col === timestampColumn) continue;
-                const match = row.cells[col].trim().match(/^(\d+)[.:](\d+)(?:[.:](\d+))?$/);
-                if (match) { parsed = `${match[1]}.${match[2]}`; break; }
+                const label = row.cells[col].trim();
+                if (/^\d+(?:[.:]\d+){0,2}$/.test(label)) {
+                    entries.push({ index, label });
+                    break;
+                }
             }
-            if (parsed) beatCounts.set(parsed, (beatCounts.get(parsed) || 0) + 1);
-        }
-        if (beatCounts.size < 8) return null;
-        const counts = [...beatCounts.values()];
-        const rounded = counts.map(n => Math.min(8, Math.max(1, Math.round(n))));
-        const frequency = new Map();
-        for (const n of rounded) frequency.set(n, (frequency.get(n) || 0) + 1);
-        const [perBeat, occurrences] = [...frequency.entries()].sort((a, b) => b[1] - a[1])[0];
-        const consistency = occurrences / rounded.length;
-        if (consistency < 0.65) return null;
+        });
+        return entries;
+    }
+
+    function unitForSubdivisions(subdivisions) {
         const mapping = { 1: 1, 2: 0.5, 3: 1 / 3, 4: 0.25, 8: 0.125 };
-        return mapping[perBeat] ? { value: mapping[perBeat], source: 'label', confidence: consistency } : null;
+        return mapping[subdivisions] ?? null;
+    }
+
+    function consistentTypicalValue(values, minimumCount = 2) {
+        if (values.length < minimumCount) return null;
+        const frequency = new Map();
+        for (const value of values) frequency.set(value, (frequency.get(value) || 0) + 1);
+        const [value, occurrences] = [...frequency.entries()].sort((a, b) => b[1] - a[1])[0];
+        const consistency = occurrences / values.length;
+        return consistency >= 0.65 ? { value, confidence: consistency } : null;
+    }
+
+    function inferDirectLabelUnit(entries) {
+        // Explicit bar.beat.division labels provide the strongest evidence.
+        const divisionGroups = new Map();
+        for (const { label } of entries) {
+            const match = label.match(/^(\d+)[.:](\d+)[.:](\d+)$/);
+            if (!match) continue;
+            const beatKey = `${match[1]}.${match[2]}`;
+            if (!divisionGroups.has(beatKey)) divisionGroups.set(beatKey, new Set());
+            divisionGroups.get(beatKey).add(Number(match[3]));
+        }
+        if (divisionGroups.size >= 2) {
+            const counts = [...divisionGroups.values()].map(divisions => divisions.size);
+            const typical = consistentTypicalValue(counts);
+            const value = typical && unitForSubdivisions(typical.value);
+            if (value) return { value, source: 'inferred from labels', confidence: typical.confidence };
+        }
+
+        // For bar.beat labels, use the distance between successive beat markers.
+        // This works both when each beat label is repeated on every tap and when
+        // it appears only on the first tap of that beat.
+        const beatPositions = new Map();
+        for (const { index, label } of entries) {
+            const match = label.match(/^(\d+)[.:](\d+)$/);
+            if (!match) continue;
+            const key = `${match[1]}.${match[2]}`;
+            if (!beatPositions.has(key)) beatPositions.set(key, index);
+        }
+        const orderedBeatPositions = [...beatPositions.values()].sort((a, b) => a - b);
+        const beatSpacings = [];
+        for (let i = 1; i < orderedBeatPositions.length; i++) {
+            const distance = orderedBeatPositions[i] - orderedBeatPositions[i - 1];
+            if (distance > 0) beatSpacings.push(distance);
+        }
+        const typicalSpacing = consistentTypicalValue(beatSpacings);
+        const beatUnit = typicalSpacing && unitForSubdivisions(typicalSpacing.value);
+        if (beatUnit) return { value: beatUnit, source: 'inferred from labels', confidence: typicalSpacing.confidence };
+
+        return null;
+    }
+
+    function inferBarConstrainedUnit(entries, statistical) {
+        const barPositions = new Map();
+        for (const { index, label } of entries) {
+            if (!/^\d+$/.test(label)) continue;
+            const bar = Number(label);
+            if (!barPositions.has(bar)) barPositions.set(bar, index);
+        }
+        const orderedBarPositions = [...barPositions.values()].sort((a, b) => a - b);
+        const barSpacings = [];
+        for (let i = 1; i < orderedBarPositions.length; i++) {
+            const distance = orderedBarPositions[i] - orderedBarPositions[i - 1];
+            if (distance > 0) barSpacings.push(distance);
+        }
+        const typicalBarSpacing = consistentTypicalValue(barSpacings);
+        if (!typicalBarSpacing) return null;
+
+        // Bar labels establish taps per measure, but not the meter. Consider
+        // the two common simple-meter interpretations discussed for this data:
+        // 2 or 4 beats per bar. The statistical estimate chooses between them.
+        const candidates = [2, 4]
+            .map(beatsPerBar => typicalBarSpacing.value / beatsPerBar)
+            .filter(Number.isInteger)
+            .map(unitForSubdivisions)
+            .filter(value => value !== null);
+        if (!candidates.length) return null;
+
+        const selected = candidates.sort((a, b) =>
+            Math.abs(Math.log2(a / statistical.value)) -
+            Math.abs(Math.log2(b / statistical.value))
+        )[0];
+        return {
+            value: selected,
+            source: 'inferred from hybrid method',
+            confidence: typicalBarSpacing.confidence,
+            unconstrainedValue: statistical.value
+        };
+    }
+
+    export function inferLabelUnit(rows, timestampColumn) {
+        return inferDirectLabelUnit(extractLabelEntries(rows, timestampColumn));
     }
 
     export function inferStatisticalUnit(points) {
@@ -76,30 +164,28 @@
         })).filter(unit => unit.bpm >= 40 && unit.bpm <= 240);
         if (!candidates.length) return { value: 1, source: 'fallback' };
         candidates.sort((a, b) => Math.abs(Math.log(a.bpm / 80)) - Math.abs(Math.log(b.bpm / 80)));
-        return { value: candidates[0].value, source: 'statistical', bpm: candidates[0].bpm };
+        return { value: candidates[0].value, source: 'inferred from statistical method', bpm: candidates[0].bpm };
     }
 
     export function inferPointLabelUnit(points) {
-        const counts = new Map();
-        for (const point of points) {
-            const match = String(point.label || '').match(/^(\d+)[.:](\d+)(?:[.:](\d+))?$/);
-            if (match) {
-                const key = `${match[1]}.${match[2]}`;
-                counts.set(key, (counts.get(key) || 0) + 1);
-            }
-        }
-        if (counts.size < 8) return null;
-        const frequency = new Map();
-        for (const count of counts.values()) frequency.set(count, (frequency.get(count) || 0) + 1);
-        const [perBeat, occurrences] = [...frequency.entries()].sort((a, b) => b[1] - a[1])[0];
-        const consistency = occurrences / counts.size;
-        const mapping = { 1: 1, 2: 0.5, 3: 1 / 3, 4: 0.25, 8: 0.125 };
-        return consistency >= 0.65 && mapping[perBeat] ? { value: mapping[perBeat], source: 'label', confidence: consistency } : null;
+        const entries = points.map((point, index) => ({
+            index,
+            label: String(point.label || '').trim()
+        })).filter(entry => entry.label && /^\d+(?:[.:]\d+){0,2}$/.test(entry.label));
+        return inferDirectLabelUnit(entries);
     }
 
     export function detectTempoUnit(points, rows = null, timestampColumn = 0) {
-        const label = rows ? inferLabelUnit(rows, timestampColumn) : inferPointLabelUnit(points);
-        return label || inferStatisticalUnit(points);
+        const entries = rows
+            ? extractLabelEntries(rows, timestampColumn)
+            : points.map((point, index) => ({ index, label: String(point.label || '').trim() }))
+                .filter(entry => entry.label && /^\d+(?:[.:]\d+){0,2}$/.test(entry.label));
+
+        const direct = inferDirectLabelUnit(entries);
+        if (direct) return direct;
+
+        const statistical = inferStatisticalUnit(points);
+        return inferBarConstrainedUnit(entries, statistical) || statistical;
     }
 
     export function isSvlDocument(text) {
